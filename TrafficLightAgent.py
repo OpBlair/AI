@@ -1,4 +1,4 @@
-#Simole Reflex Agent.
+#Simple Reflex Agent.
 print("Simple Reflex Agent")
 
 class TrafficLightAgent:
