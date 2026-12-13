@@ -31,35 +31,90 @@ def coords_to_square(row: int, col: int) -> str | None:
 
 #Chess Engine class
 class ChessEngine:
-    def __init__(self, board_state: dict):
+    MATE_SCORE = 100000.0
+
+    def __init__(self, board_state: dict, castling_rights: dict[str, bool] | None = None):
         self.board = board_state.copy()
+        self.castling_rights = (
+            castling_rights.copy()
+            if castling_rights is not None
+            else {"wK": True, "wQ": True, "bK": True, "bQ": True}
+        )
+        self._rights_stack: list[dict[str, bool]] = []
 
     # ==== STATE MANAGEMENT ==== #
 
     def make_move(self, from_sq: str, to_sq: str) -> str | None:
-        #executes the move and returns the captured piece.
-        captured_piece = self.board.get(to_sq)
+        # Save castling rights snapshot so undo_move can restore exact state during search
+        self._rights_stack.append(self.castling_rights.copy())
 
+        captured_piece = self.board.get(to_sq)
         piece_to_move = self.board.get(from_sq)
 
         if not piece_to_move:
-            #raise ValueError(f"Attempted to move piece from empty square: {from_sq}")
             print(f"Warning: Attempted to move piece from empty square: {from_sq}")
+            self._rights_stack.pop()
             return None
 
         self.board[to_sq] = piece_to_move
-
         self.board[from_sq] = None
+
+        # Handle rook movement when king castles (2-square horizontal king move)
+        if piece_to_move[1] == "k" and from_sq[1] == to_sq[1]:
+            if from_sq == "e1" and to_sq == "g1":
+                self.board["f1"] = self.board.get("h1")
+                self.board["h1"] = None
+            elif from_sq == "e1" and to_sq == "c1":
+                self.board["d1"] = self.board.get("a1")
+                self.board["a1"] = None
+            elif from_sq == "e8" and to_sq == "g8":
+                self.board["f8"] = self.board.get("h8")
+                self.board["h8"] = None
+            elif from_sq == "e8" and to_sq == "c8":
+                self.board["d8"] = self.board.get("a8")
+                self.board["a8"] = None
+
+        # Update castling rights when king or rook moves
+        if piece_to_move == "wk":
+            self.castling_rights["wK"] = False
+            self.castling_rights["wQ"] = False
+        elif piece_to_move == "bk":
+            self.castling_rights["bK"] = False
+            self.castling_rights["bQ"] = False
+        elif from_sq == "h1" or to_sq == "h1":
+            self.castling_rights["wK"] = False
+        elif from_sq == "a1" or to_sq == "a1":
+            self.castling_rights["wQ"] = False
+        elif from_sq == "h8" or to_sq == "h8":
+            self.castling_rights["bK"] = False
+        elif from_sq == "a8" or to_sq == "a8":
+            self.castling_rights["bQ"] = False
 
         return captured_piece
 
     def undo_move(self, from_sq: str, to_sq: str, captured_piece: str | None) -> None:
-        #Reverts the move
         piece_to_move = self.board.get(to_sq)
 
         self.board[from_sq] = piece_to_move
-
         self.board[to_sq] = captured_piece
+
+        # Restore rook if this move was a castle
+        if piece_to_move and piece_to_move[1] == "k" and from_sq[1] == to_sq[1]:
+            if from_sq == "e1" and to_sq == "g1":
+                self.board["h1"] = self.board.get("f1")
+                self.board["f1"] = None
+            elif from_sq == "e1" and to_sq == "c1":
+                self.board["a1"] = self.board.get("d1")
+                self.board["d1"] = None
+            elif from_sq == "e8" and to_sq == "g8":
+                self.board["h8"] = self.board.get("f8")
+                self.board["f8"] = None
+            elif from_sq == "e8" and to_sq == "c8":
+                self.board["a8"] = self.board.get("d8")
+                self.board["d8"] = None
+
+        if self._rights_stack:
+            self.castling_rights = self._rights_stack.pop()
 
     # ==== MOVE GENERATION ==== #
 
@@ -265,7 +320,58 @@ class ChessEngine:
                 #move is valid if square is empty or contains an opponent piece
                 if not target_piece or target_piece[0] == opponent_color:
                     moves.append((from_sq, target_sq))
-        #TODO : CASTLING
+                    
+        # Castling moves
+        opponent_color = "w" if color == "b" else "b"
+        if not self.is_in_check(color):
+            if color == "w" and from_sq == "e1":
+                # White kingside (O-O): e1 -> g1, rook h1 -> f1
+                if (
+                    self.castling_rights.get("wK")
+                    and self.board.get("h1") == "wr"
+                    and not self.board.get("f1")
+                    and not self.board.get("g1")
+                    and not self.is_square_attacked("f1", opponent_color)
+                    and not self.is_square_attacked("g1", opponent_color)
+                ):
+                    moves.append(("e1", "g1"))
+
+                # White queenside (O-O-O): e1 -> c1, rook a1 -> d1
+                if (
+                    self.castling_rights.get("wQ")
+                    and self.board.get("a1") == "wr"
+                    and not self.board.get("b1")
+                    and not self.board.get("c1")
+                    and not self.board.get("d1")
+                    and not self.is_square_attacked("d1", opponent_color)
+                    and not self.is_square_attacked("c1", opponent_color)
+                ):
+                    moves.append(("e1", "c1"))
+
+            elif color == "b" and from_sq == "e8":
+                # Black kingside (O-O): e8 -> g8, rook h8 -> f8
+                if (
+                    self.castling_rights.get("bK")
+                    and self.board.get("h8") == "br"
+                    and not self.board.get("f8")
+                    and not self.board.get("g8")
+                    and not self.is_square_attacked("f8", opponent_color)
+                    and not self.is_square_attacked("g8", opponent_color)
+                ):
+                    moves.append(("e8", "g8"))
+
+                # Black queenside (O-O-O): e8 -> c8, rook a8 -> d8
+                if (
+                    self.castling_rights.get("bQ")
+                    and self.board.get("a8") == "br"
+                    and not self.board.get("b8")
+                    and not self.board.get("c8")
+                    and not self.board.get("d8")
+                    and not self.is_square_attacked("d8", opponent_color)
+                    and not self.is_square_attacked("c8", opponent_color)
+                ):
+                    moves.append(("e8", "c8"))
+
         return moves
     
     # ==== ATTACK DETECTION ==== #
@@ -433,28 +539,42 @@ class ChessEngine:
                 score += color * piece_values.get(piece_type, 0)
 
         return score
-    
+
+    def evaluate_terminal(self, color_to_move: str, depth: int) -> float | None:
+        legal_moves = self.get_legal_moves(color_to_move)
+        if legal_moves:
+            return None
+
+        if self.is_in_check(color_to_move):
+            if color_to_move == 'w':
+                return self.MATE_SCORE + depth
+            return -self.MATE_SCORE - depth
+
+        return 0.0
+
     #--- Core Algorithm(Minimax, Find Best move)
     def minimax(self, depth: int, maximizing_player: bool) -> float:
-        
+        current_color = 'b' if maximizing_player else 'w'
+
+        terminal_score = self.evaluate_terminal(current_color, depth)
+        if terminal_score is not None:
+            return terminal_score
+
         if depth == 0:
             return self.evaluate()
 
-        current_color = 'b' if maximizing_player else 'w'
         legal_moves = self.get_legal_moves(current_color)
-
-        if not legal_moves:
-            return self.evaluate()
 
         if maximizing_player:
             max_eval = float('-inf')
             for from_sq, to_sq in legal_moves:
                 captured_piece = self.make_move(from_sq, to_sq)
 
-                eval = self.minimax(depth - 1, False)
+                eval_score = self.minimax(depth - 1, False)
 
                 self.undo_move(from_sq, to_sq, captured_piece)
-                max_eval = max(max_eval, eval)
+                if eval_score > max_eval:
+                    max_eval = eval_score
             return max_eval
 
         else:
@@ -462,41 +582,46 @@ class ChessEngine:
             for from_sq, to_sq in legal_moves:
                 captured_piece = self.make_move(from_sq, to_sq)
 
-                eval = self.minimax(depth - 1, True)
+                eval_score = self.minimax(depth - 1, True)
 
                 self.undo_move(from_sq, to_sq, captured_piece)
-                min_eval = min(min_eval, eval)
+                if eval_score < min_eval:
+                    min_eval = eval_score
             return min_eval
 
-    def find_best_move(self, ai_color: str) -> tuple[str, str]:
+    def find_best_move(self, ai_color: str) -> tuple[str | None, str | None]:
         #initiates the minimax search and returns best move
         maximizing_player = ai_color == 'b'
         current_color = ai_color
 
-        best_move = None
+        best_move: tuple[str, str] | None = None
         best_eval = float('-inf') if maximizing_player else float('inf')
 
         ai_legal_moves = self.get_legal_moves(current_color)
+        if not ai_legal_moves:
+            return None, None
 
         for from_sq, to_sq in ai_legal_moves:
             captured_piece = self.make_move(from_sq, to_sq)
 
-            eval = self.minimax(
-                search_depth -1,
+            eval_score = self.minimax(
+                search_depth - 1,
                 not maximizing_player
             )
             self.undo_move(from_sq, to_sq, captured_piece)
 
             #check if move is better than current best
             if maximizing_player:
-                if eval > best_eval:
-                    best_eval = eval
+                if eval_score > best_eval:
+                    best_eval = eval_score
                     best_move = (from_sq, to_sq)
             else:
-                if eval < best_eval:
-                    best_eval = eval
+                if eval_score < best_eval:
+                    best_eval = eval_score
                     best_move = (from_sq, to_sq)
 
         if best_move:
             print(f"AI Best move found(Minimax): {best_move} with Eval: {best_eval}")
-        return best_move if best_move else (None, None)
+            return best_move
+
+        return None, None
