@@ -10,15 +10,12 @@ const highlightClass = 'ring-2 ring-blue-500 ring-inset';
 // Track current turn ('w' for white, 'b' for black) - synced from backend
 let currentPlayer = 'w';
 let isRequestInFlight = false;
-<<<<<<< HEAD
-=======
 let castlingRights = {
     wK: true,
     wQ: true,
     bK: true,
     bQ: true,
 };
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 // Board state synced from backend
 let boardState = {
     'a8': 'br', 'b8': 'bn', 'c8': 'bb', 'd8': 'bq', 'e8': 'bk', 'f8': 'bb', 'g8': 'bn', 'h8': 'br',
@@ -135,26 +132,39 @@ function updateCheckVisuals(isCheck = false, color) {
     }
 }
 async function submitMoveToBackend(fromId, toId) {
-    var _a;
+    var _a, _b, _c, _d, _e;
     if (isRequestInFlight)
         return;
     isRequestInFlight = true;
-<<<<<<< HEAD
-    // Snapshot before previewing the player's move so illegal moves can revert cleanly
-    const previousBoardState = Object.assign({}, boardState);
-    const previousPlayer = currentPlayer;
-    const movingColor = currentPlayer;
-    // 1. Preview the player's move right away so they see their piece land
-=======
     const previousBoardState = Object.assign({}, boardState);
     const previousCastlingRights = Object.assign({}, castlingRights);
     const previousPlayer = currentPlayer;
     const movingColor = currentPlayer;
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
     const movingPiece = (_a = boardState[fromId]) !== null && _a !== void 0 ? _a : null;
     if (movingPiece) {
         boardState[toId] = movingPiece;
         boardState[fromId] = null;
+        // Instant UI update for castling
+        if (movingPiece === 'wk' && fromId === 'e1') {
+            if (toId === 'g1') {
+                boardState['f1'] = (_b = boardState['h1']) !== null && _b !== void 0 ? _b : null;
+                boardState['h1'] = null;
+            }
+            else if (toId === 'c1') {
+                boardState['d1'] = (_c = boardState['a1']) !== null && _c !== void 0 ? _c : null;
+                boardState['a1'] = null;
+            }
+        }
+        else if (movingPiece === 'bk' && fromId === 'e8') {
+            if (toId === 'g8') {
+                boardState['f8'] = (_d = boardState['h8']) !== null && _d !== void 0 ? _d : null;
+                boardState['h8'] = null;
+            }
+            else if (toId === 'c8') {
+                boardState['d8'] = (_e = boardState['a8']) !== null && _e !== void 0 ? _e : null;
+                boardState['a8'] = null;
+            }
+        }
         syncBoardDOM();
     }
     if (movingColor === 'w') {
@@ -171,16 +181,10 @@ async function submitMoveToBackend(fromId, toId) {
                     to: toId,
                     color: movingColor,
                     boardState: previousBoardState,
-<<<<<<< HEAD
-                }),
-            }),
-            sleep(800), // Minimum pause so the player sees their move before AI replies
-=======
                     castlingRights: previousCastlingRights,
                 }),
             }),
             sleep(800),
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
         ]);
         if (!response.ok) {
             throw new Error(`HTTP error! Status: ${response.status}`);
@@ -189,29 +193,19 @@ async function submitMoveToBackend(fromId, toId) {
         if (result.valid === false) {
             console.log(result.message || `Illegal move: ${fromId} -> ${toId}`);
             boardState = previousBoardState;
-<<<<<<< HEAD
-=======
             castlingRights = previousCastlingRights;
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
             currentPlayer = previousPlayer;
             syncBoardDOM();
             updateTurnIndicator();
             return;
         }
-<<<<<<< HEAD
-        // 2. Sync authoritative board state (including AI's reply) from backend
-=======
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
         if (result.boardState) {
             boardState = result.boardState;
             syncBoardDOM();
         }
-<<<<<<< HEAD
-=======
         if (result.castlingRights) {
             castlingRights = result.castlingRights;
         }
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
         if (result.currentPlayer) {
             currentPlayer = result.currentPlayer;
         }
@@ -225,10 +219,7 @@ async function submitMoveToBackend(fromId, toId) {
     catch (error) {
         console.error('Failed to communicate with backend:', error);
         boardState = previousBoardState;
-<<<<<<< HEAD
-=======
         castlingRights = previousCastlingRights;
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
         currentPlayer = previousPlayer;
         syncBoardDOM();
         updateTurnIndicator();
@@ -251,7 +242,21 @@ function handleSquareClick(event) {
             return;
         }
         const fromSquareId = selectedSquare.id;
-        const toSquareId = square.id;
+        let toSquareId = square.id;
+        const selectedPiece = boardState[fromSquareId];
+        // Allow castling by clicking King -> friendly Rook
+        if (selectedPiece === 'wk' && fromSquareId === 'e1') {
+            if (toSquareId === 'h1')
+                toSquareId = 'g1';
+            else if (toSquareId === 'a1')
+                toSquareId = 'c1';
+        }
+        else if (selectedPiece === 'bk' && fromSquareId === 'e8') {
+            if (toSquareId === 'h8')
+                toSquareId = 'g8';
+            else if (toSquareId === 'a8')
+                toSquareId = 'c8';
+        }
         clearSelection();
         void submitMoveToBackend(fromSquareId, toSquareId);
         return;

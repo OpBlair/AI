@@ -198,6 +198,26 @@ async function submitMoveToBackend(fromId: string, toId: string): Promise<void> 
 	if (movingPiece) {
 		boardState[toId] = movingPiece;
 		boardState[fromId] = null;
+
+		// Instant UI update for castling
+		if (movingPiece === 'wk' && fromId === 'e1') {
+			if (toId === 'g1') {
+				boardState['f1'] = boardState['h1'] ?? null;
+				boardState['h1'] = null;
+			} else if (toId === 'c1') {
+				boardState['d1'] = boardState['a1'] ?? null;
+				boardState['a1'] = null;
+			}
+		} else if (movingPiece === 'bk' && fromId === 'e8') {
+			if (toId === 'g8') {
+				boardState['f8'] = boardState['h8'] ?? null;
+				boardState['h8'] = null;
+			} else if (toId === 'c8') {
+				boardState['d8'] = boardState['a8'] ?? null;
+				boardState['a8'] = null;
+			}
+		}
+
 		syncBoardDOM();
 	}
 
@@ -286,7 +306,18 @@ function handleSquareClick(event: Event): void {
 		}
 
 		const fromSquareId = selectedSquare.id;
-		const toSquareId = square.id;
+		let toSquareId = square.id;
+		const selectedPiece = boardState[fromSquareId];
+
+		// Allow castling by clicking King -> friendly Rook
+		if (selectedPiece === 'wk' && fromSquareId === 'e1') {
+			if (toSquareId === 'h1') toSquareId = 'g1';
+			else if (toSquareId === 'a1') toSquareId = 'c1';
+		} else if (selectedPiece === 'bk' && fromSquareId === 'e8') {
+			if (toSquareId === 'h8') toSquareId = 'g8';
+			else if (toSquareId === 'a8') toSquareId = 'c8';
+		}
+
 		clearSelection();
 		void submitMoveToBackend(fromSquareId, toSquareId);
 		return;
