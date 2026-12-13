@@ -13,8 +13,6 @@ const highlightClass = 'ring-2 ring-blue-500 ring-inset';
 let currentPlayer: 'w' | 'b' = 'w';
 let isRequestInFlight = false;
 
-<<<<<<< HEAD
-=======
 interface CastlingRights {
 	wK: boolean;
 	wQ: boolean;
@@ -29,7 +27,6 @@ let castlingRights: CastlingRights = {
 	bQ: true,
 };
 
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 // Board state synced from backend
 let boardState: Record<string, string | null> = {
 	'a8': 'br', 'b8': 'bn', 'c8': 'bb', 'd8': 'bq', 'e8': 'bk', 'f8': 'bb', 'g8': 'bn', 'h8': 'br',
@@ -180,10 +177,7 @@ function updateCheckVisuals(isCheck: boolean = false, color: 'w' | 'b'): void {
 interface MoveResponse {
 	valid?: boolean;
 	boardState?: Record<string, string | null>;
-<<<<<<< HEAD
-=======
 	castlingRights?: CastlingRights;
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 	currentPlayer?: 'w' | 'b';
 	isWhiteInCheck?: boolean;
 	isBlackInCheck?: boolean;
@@ -195,20 +189,11 @@ async function submitMoveToBackend(fromId: string, toId: string): Promise<void> 
 	if (isRequestInFlight) return;
 	isRequestInFlight = true;
 
-<<<<<<< HEAD
-	// Snapshot before previewing the player's move so illegal moves can revert cleanly
-	const previousBoardState = { ...boardState };
-	const previousPlayer = currentPlayer;
-	const movingColor = currentPlayer;
-
-	// 1. Preview the player's move right away so they see their piece land
-=======
 	const previousBoardState = { ...boardState };
 	const previousCastlingRights = { ...castlingRights };
 	const previousPlayer = currentPlayer;
 	const movingColor = currentPlayer;
 
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 	const movingPiece = boardState[fromId] ?? null;
 	if (movingPiece) {
 		boardState[toId] = movingPiece;
@@ -231,16 +216,10 @@ async function submitMoveToBackend(fromId: string, toId: string): Promise<void> 
 					to: toId,
 					color: movingColor,
 					boardState: previousBoardState,
-<<<<<<< HEAD
-				}),
-			}),
-			sleep(800), // Minimum pause so the player sees their move before AI replies
-=======
 					castlingRights: previousCastlingRights,
 				}),
 			}),
 			sleep(800),
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 		]);
 
 		if (!response.ok) {
@@ -252,32 +231,22 @@ async function submitMoveToBackend(fromId: string, toId: string): Promise<void> 
 		if (result.valid === false) {
 			console.log(result.message || `Illegal move: ${fromId} -> ${toId}`);
 			boardState = previousBoardState;
-<<<<<<< HEAD
-=======
 			castlingRights = previousCastlingRights;
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 			currentPlayer = previousPlayer;
 			syncBoardDOM();
 			updateTurnIndicator();
 			return;
 		}
 
-<<<<<<< HEAD
-		// 2. Sync authoritative board state (including AI's reply) from backend
-=======
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 		if (result.boardState) {
 			boardState = result.boardState;
 			syncBoardDOM();
 		}
 
-<<<<<<< HEAD
-=======
 		if (result.castlingRights) {
 			castlingRights = result.castlingRights;
 		}
 
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 		if (result.currentPlayer) {
 			currentPlayer = result.currentPlayer;
 		}
@@ -292,10 +261,7 @@ async function submitMoveToBackend(fromId: string, toId: string): Promise<void> 
 	} catch (error) {
 		console.error('Failed to communicate with backend:', error);
 		boardState = previousBoardState;
-<<<<<<< HEAD
-=======
 		castlingRights = previousCastlingRights;
->>>>>>> b32f209 (Sync castlingRights across /api/move and frontend board state)
 		currentPlayer = previousPlayer;
 		syncBoardDOM();
 		updateTurnIndicator();
