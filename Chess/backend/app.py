@@ -1,66 +1,78 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from chessEngine import ChessEngine
+from chess_engine import ChessEngine
 
 app = Flask(__name__)
-#allow requests from frontend
 CORS(app, resources={r"/api/*": {"origins": "*"}})
+
 
 @app.route("/")
 def home():
     return "Chess AI backend is running...."
 
-#--- API Route placeholder
-@app.route('/api/ai_move', methods=['POST', 'OPTIONS'])
-def get_ai_move():
-    #Receive full board state object from frontend, calculates AI move and returns it.
-    if request.method == 'OPTIONS':
-    	return '', 200
+
+@app.route("/api/move", methods=["POST", "OPTIONS"])
+def handle_move():
+    if request.method == "OPTIONS":
+        return "", 200
 
     try:
-        data = request.get_json()
-        board_state = data.get('boardState')
-     
-        if not board_state:
+        data = request.get_json(silent=True) or {}
+        board_state = data.get("boardState")
+        from_sq = data.get("from")
+        to_sq = data.get("to")
+        player_color = data.get("color", "w")
+
+        if not isinstance(board_state, dict) or not from_sq or not to_sq:
             return jsonify({
-            	"Status": "error", 
-            	"message": "Missing boardState in request"
+                "valid": False,
+                "message": "Missing boardState, from, or to in request"
             }), 400
 
-        AI_COLOR = 'b'
-
-        #initialize the Engine
         engine = ChessEngine(board_state)
+        move_result = engine.process_move(from_sq, to_sq, player_color)
 
-        #Calculate the Best move using Minimax
-        from_sq, to_sq = engine.find_best_move(ai_color=AI_COLOR)
-        
-        if from_sq and to_sq:
-        	#Return the move coordinates to the frontend
-        
-            white_in_check = engine.is_in_check('w')
-            black_in_check = engine.is_in_check('b')
-            
+        if not move_result.get("success"):
             return jsonify({
-        		"status": "move_found",
-        		"from_square": from_sq,
-        		"to_square": to_sq,
-        		"piece_code": engine.board.get(from_sq),
-                "isWhiteInCheck": white_in_check,
-                "isBlackInCheck": black_in_check,
-        		"message": f"AI played: {from_sq} to {to_sq}"
-        	}), 200
+                "valid": False,
+                "boardState": engine.board,
+                "currentPlayer": player_color,
+                "isWhiteInCheck": engine.is_in_check("w"),
+                "isBlackInCheck": engine.is_in_check("b"),
+                "status": engine.get_game_status(player_color),
+                "message": move_result.get("message", "Illegal move")
+            }), 200
 
-        else:
-        	return jsonify({
-        		"Status": "game_over",
-        		"message": "AI found no legal moves."
-        	}), 200
+        next_color = "b" if player_color == "w" else "w"
+        status = move_result.get("new_status", "normal")
 
-    except Exception as e:   
-        app.logger.error(f"Error in get_ai_move: {e}")
-        return jsonify({"status": "error", "message": f"server error: {e}"}), 500
+        # If the game isn't over, let the AI respond on its turn
+        if status not in ("checkmate", "stalemate") and next_color == "b":
+            ai_from, ai_to = engine.find_best_move(ai_color=next_color)
+            if ai_from and ai_to:
+                engine.make_move(ai_from, ai_to)
+                status = engine.get_game_status("w")
+                next_color = "w"
+            else:
+                status = engine.get_game_status(next_color)
 
-if __name__ == '__main__':
-        print("Starting Flask Server on http://127.0.0.1:5000")
-        app.run(debug=True, port=5000)
+        return jsonify({
+            "valid": True,
+            "boardState": engine.board,
+            "currentPlayer": next_color,
+            "isWhiteInCheck": engine.is_in_check("w"),
+            "isBlackInCheck": engine.is_in_check("b"),
+            "status": status
+        }), 200
+
+    except Exception as e:
+        app.logger.error(f"Error in handle_move: {e}")
+        return jsonify({
+            "valid": False,
+            "message": f"Server error: {e}"
+        }), 500
+
+
+if __name__ == "__main__":
+    print("Starting Flask Server on http://127.0.0.1:5000")
+    app.run(debug=True, port=5000)
