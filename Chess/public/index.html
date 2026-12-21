@@ -16,17 +16,40 @@
             </h2>
         </div>
 
-        <div id="chess-board" class="grid grid-cols-8 shadow-2xl border-2 border-gray-800 max-w-lg w-full aspect-square"></div>
+        <!-- pl-5 only on small screens so the rank labels don't run off the edge -->
+        <div id="board-wrapper" class="w-full max-w-lg mx-auto pl-5 sm:pl-0 pb-6">
+            <div class="relative">
+
+                <!-- Rank labels: hang outside the left edge, no effect on board size -->
+                <div id="rank-labels" class="absolute right-full top-0 h-full w-5 sm:w-6 flex flex-col py-0.5 text-xs sm:text-sm font-semibold text-gray-600 select-none">
+                    <span class="flex-1 flex items-center justify-center">8</span>
+                    <span class="flex-1 flex items-center justify-center">7</span>
+                    <span class="flex-1 flex items-center justify-center">6</span>
+                    <span class="flex-1 flex items-center justify-center">5</span>
+                    <span class="flex-1 flex items-center justify-center">4</span>
+                    <span class="flex-1 flex items-center justify-center">3</span>
+                    <span class="flex-1 flex items-center justify-center">2</span>
+                    <span class="flex-1 flex items-center justify-center">1</span>
+                </div>
+
+                <!-- Board: original classes, original size -->
+                <div id="chess-board" class="grid grid-cols-8 shadow-2xl border-2 border-gray-800 max-w-lg w-full aspect-square"></div>
+
+                <!-- File labels: hang outside the bottom edge -->
+                <div id="file-labels" class="absolute top-full left-0 w-full flex px-0.5 pt-1 text-xs sm:text-sm font-semibold text-gray-600 select-none">
+                    <span class="flex-1 text-center">a</span>
+                    <span class="flex-1 text-center">b</span>
+                    <span class="flex-1 text-center">c</span>
+                    <span class="flex-1 text-center">d</span>
+                    <span class="flex-1 text-center">e</span>
+                    <span class="flex-1 text-center">f</span>
+                    <span class="flex-1 text-center">g</span>
+                    <span class="flex-1 text-center">h</span>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="board.js" type="module"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-

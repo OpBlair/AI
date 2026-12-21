@@ -311,11 +311,11 @@ function handleSquareClick(event: Event): void {
 
 		// Allow castling by clicking King -> friendly Rook
 		if (selectedPiece === 'wk' && fromSquareId === 'e1') {
-			if (toSquareId === 'h1') toSquareId = 'g1';
-			else if (toSquareId === 'a1') toSquareId = 'c1';
+			if (toSquareId === 'g1') toSquareId = 'g1';
+			else if (toSquareId === 'c1') toSquareId = 'c1';
 		} else if (selectedPiece === 'bk' && fromSquareId === 'e8') {
-			if (toSquareId === 'h8') toSquareId = 'g8';
-			else if (toSquareId === 'a8') toSquareId = 'c8';
+			if (toSquareId === 'g8') toSquareId = 'g8';
+			else if (toSquareId === 'c8') toSquareId = 'c8';
 		}
 
 		clearSelection();

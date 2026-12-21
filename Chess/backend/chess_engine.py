@@ -625,3 +625,6 @@ class ChessEngine:
             return best_move
 
         return None, None
+
+#TODO
+# en passant, peice promotion, piece-square tables, move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
