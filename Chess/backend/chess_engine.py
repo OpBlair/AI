@@ -1,5 +1,5 @@
-#Chess Engine
-#===== Constants =====#
+# Chess Engine
+# ===== Constants =====#
 piece_values = {
     'p': 100,
     'n': 320,
@@ -15,38 +15,47 @@ search_depth = 3
 
 # === Utility Functions === #
 def square_to_coords(square_id: str) -> tuple[int, int]:
-    #convert piece positions to coordinates e.g. 'a1' -> (1,1) where (row, col)
+    # convert piece positions to coordinates e.g. 'a1' -> (1,1) where (row, col)
     if not square_id or len(square_id) != 2 or square_id[0] not in columns:
-        return 0,0
+        return 0, 0
 
     col = columns.index(square_id[0]) + 1
     row = int(square_id[1])
     return row, col
 
 def coords_to_square(row: int, col: int) -> str | None:
-    #converts coordinates to piece positions e.g. (1,1) -> 'a1'
-    if 1 <= row <= 8 and 1 <= col <=8:
+    # converts coordinates to piece positions e.g. (1,1) -> 'a1'
+    if 1 <= row <= 8 and 1 <= col <= 8:
         return columns[col - 1] + str(row)
     return None
 
-#Chess Engine class
+# Chess Engine class
 class ChessEngine:
     MATE_SCORE = 100000.0
 
-    def __init__(self, board_state: dict, castling_rights: dict[str, bool] | None = None):
+    def __init__(
+        self,
+        board_state: dict,
+        castling_rights: dict[str, bool] | None = None,
+        en_passant_target: str | None = None,
+    ):
         self.board = board_state.copy()
         self.castling_rights = (
             castling_rights.copy()
             if castling_rights is not None
             else {"wK": True, "wQ": True, "bK": True, "bQ": True}
         )
+        self.en_passant_target = en_passant_target
         self._rights_stack: list[dict[str, bool]] = []
+        self._ep_stack: list[str | None] = []
+        self._ep_captured_stack: list[tuple[str, str] | None] = []
 
     # ==== STATE MANAGEMENT ==== #
 
     def make_move(self, from_sq: str, to_sq: str) -> str | None:
-        # Save castling rights snapshot so undo_move can restore exact state during search
+        # Save castling rights and en passant snapshots so undo_move can restore exact state
         self._rights_stack.append(self.castling_rights.copy())
+        self._ep_stack.append(self.en_passant_target)
 
         captured_piece = self.board.get(to_sq)
         piece_to_move = self.board.get(from_sq)
@@ -54,10 +63,37 @@ class ChessEngine:
         if not piece_to_move:
             print(f"Warning: Attempted to move piece from empty square: {from_sq}")
             self._rights_stack.pop()
+            self._ep_stack.pop()
             return None
+
+        from_row, from_col = square_to_coords(from_sq)
+        to_row, to_col = square_to_coords(to_sq)
+
+        ep_captured: tuple[str, str] | None = None
+        if (
+            piece_to_move[1] == "p"
+            and to_sq == self.en_passant_target
+            and captured_piece is None
+        ):
+            ep_pawn_sq = coords_to_square(from_row, to_col)
+            if ep_pawn_sq:
+                ep_pawn = self.board.get(ep_pawn_sq)
+                if ep_pawn:
+                    ep_captured = (ep_pawn_sq, ep_pawn)
+                    captured_piece = ep_pawn
+                    self.board[ep_pawn_sq] = None
+
+        self._ep_captured_stack.append(ep_captured)
 
         self.board[to_sq] = piece_to_move
         self.board[from_sq] = None
+
+        # Set en passant target only on a 2-square pawn push; clear it on all other moves
+        if piece_to_move[1] == "p" and abs(to_row - from_row) == 2:
+            skipped_row = (from_row + to_row) // 2
+            self.en_passant_target = coords_to_square(skipped_row, from_col)
+        else:
+            self.en_passant_target = None
 
         # Handle rook movement when king castles (2-square horizontal king move)
         if piece_to_move[1] == "k" and from_sq[1] == to_sq[1]:
@@ -98,6 +134,12 @@ class ChessEngine:
         self.board[from_sq] = piece_to_move
         self.board[to_sq] = captured_piece
 
+        ep_info = self._ep_captured_stack.pop() if self._ep_captured_stack else None
+        if ep_info is not None:
+            ep_pawn_sq, ep_pawn = ep_info
+            self.board[ep_pawn_sq] = ep_pawn
+            self.board[to_sq] = None
+
         # Restore rook if this move was a castle
         if piece_to_move and piece_to_move[1] == "k" and from_sq[1] == to_sq[1]:
             if from_sq == "e1" and to_sq == "g1":
@@ -115,114 +157,99 @@ class ChessEngine:
 
         if self._rights_stack:
             self.castling_rights = self._rights_stack.pop()
+        if self._ep_stack:
+            self.en_passant_target = self._ep_stack.pop()
 
     # ==== MOVE GENERATION ==== #
 
     def get_legal_moves(self, color: str) -> list[tuple[str, str]]:
-        #All moves that DO NOT leave the King in Check
-        all_pseudo_legal_moves = [] #all moves
-        final_legal_moves = [] #moves that don't leave the King in Check
+        # All moves that DO NOT leave the King in Check
+        all_pseudo_legal_moves = []
+        final_legal_moves = []
 
-        #====== Pseudo-Legal Moves ====
+        # ====== Pseudo-Legal Moves ====
         for sq, piece_code in self.board.items():
             if piece_code and piece_code[0] == color:
                 piece_type = piece_code[1]
 
-                # ---- PAWN MOVES -----
                 if piece_type == 'p':
-                    #extend the list with all valid pawn moves from this square
                     all_pseudo_legal_moves.extend(self.get_pawn_moves(sq, color))
-
-                # ---- KNIGHT MOVES -----
                 elif piece_type == 'n':
                     all_pseudo_legal_moves.extend(self.get_knight_moves(sq, color))
-
-                # ---- ROOK MOVES ----
                 elif piece_type == 'r':
                     all_pseudo_legal_moves.extend(self.get_rook_moves(sq, color))
-
-                # ---- BISHOP MOVES ----
                 elif piece_type == 'b':
                     all_pseudo_legal_moves.extend(self.get_bishop_moves(sq, color))
-
-                # ---- QUEEN MOVES ----
                 elif piece_type == 'q':
                     all_pseudo_legal_moves.extend(self.get_queen_moves(sq, color))
-
-                # ---- KING MOVES ----
                 elif piece_type == 'k':
                     all_pseudo_legal_moves.extend(self.get_king_moves(sq, color))
-                
 
-        #Filter for King Safety
+        # Filter for King Safety
         for from_sq, to_sq in all_pseudo_legal_moves:
-            # 1.Execute the move hypothetically
             captured_piece = self.make_move(from_sq, to_sq)
-
-            # 2.Check if the current player is in check after the move
             if not self.is_in_check(color):
-               final_legal_moves.append((from_sq, to_sq))
-
-            # 3.Revert the move to explore the next option
+                final_legal_moves.append((from_sq, to_sq))
             self.undo_move(from_sq, to_sq, captured_piece)
+
         return final_legal_moves
-                
+
     def get_pawn_moves(self, from_sq: str, color: str) -> list[tuple[str, str]]:
         moves = []
         row, col = square_to_coords(from_sq)
-        direction = 1 if color == 'w' else -1 #pawns move up for white, down for black
+        direction = 1 if color == 'w' else -1
 
-        #One Square Forward
+        # One Square Forward
         one_step_row = row + direction
         one_step_sq = coords_to_square(one_step_row, col)
 
         if one_step_sq and not self.board.get(one_step_sq):
             moves.append((from_sq, one_step_sq))
 
-            #Two Square forward(only when starting)
+            # Two Square forward (only when starting)
             start_rank = 2 if color == 'w' else 7
             if row == start_rank:
                 two_step_row = row + 2 * direction
                 two_step_sq = coords_to_square(two_step_row, col)
 
-                #Is square on board and empty
                 if two_step_sq and not self.board.get(two_step_sq):
                     moves.append((from_sq, two_step_sq))
 
-        #Captures (Diagonal moves)
+        # Captures (Diagonal moves + En Passant)
         opponent_color = 'w' if color == 'b' else 'b'
-
-        #check for capture on the left diagonal
-        left_col = col - 1
         capture_row = row + direction
-        left_capture_sq = coords_to_square(capture_row, left_col)
 
+        # Left diagonal
+        left_col = col - 1
+        left_capture_sq = coords_to_square(capture_row, left_col)
         if left_capture_sq:
             target_piece = self.board.get(left_capture_sq)
-            #check if target square has an oppent piece
             if target_piece and target_piece[0] == opponent_color:
                 moves.append((from_sq, left_capture_sq))
+            elif left_capture_sq == self.en_passant_target:
+                ep_pawn_sq = coords_to_square(row, left_col)
+                if ep_pawn_sq and self.board.get(ep_pawn_sq) == opponent_color + 'p':
+                    moves.append((from_sq, left_capture_sq))
 
-        #check for capture on the right diagonal
+        # Right diagonal
         right_col = col + 1
         right_capture_sq = coords_to_square(capture_row, right_col)
-
         if right_capture_sq:
             target_piece = self.board.get(right_capture_sq)
-            #check if target square has an oppent piece
             if target_piece and target_piece[0] == opponent_color:
                 moves.append((from_sq, right_capture_sq))
-
-        #TODO: En Passant logic
+            elif right_capture_sq == self.en_passant_target:
+                ep_pawn_sq = coords_to_square(row, right_col)
+                if ep_pawn_sq and self.board.get(ep_pawn_sq) == opponent_color + 'p':
+                    moves.append((from_sq, right_capture_sq))
 
         return moves
 
-    #--Knight moves ----
+    # --Knight moves ----
     def get_knight_moves(self, from_sq: str, color: str) -> list[tuple[str, str]]:
         moves = []
         row, col = square_to_coords(from_sq)
 
-        #possible moves(row_change, col_change)
         knight_deltas = [
             (2, 1), (2, -1), (-2, 1), (-2, -1), (1, 2), (1, -2), (-1, 2), (-1, -2)
         ]
@@ -236,52 +263,44 @@ class ChessEngine:
 
             if target_sq:
                 target_piece = self.board.get(target_sq)
-
-                #move is valid if the square is empty OR contains opponent's piece
                 if not target_piece or target_piece[0] == opponent_color:
                     moves.append((from_sq, target_sq))
 
         return moves
 
-    #=== Rules for sliding pieces like rook, bishop, queen
+    # === Rules for sliding pieces like rook, bishop, queen
     def get_directional_moves(self, from_sq: str, color: str, directions: list[tuple[int, int]]) -> list[tuple[str, str]]:
         moves = []
         row, col = square_to_coords(from_sq)
         opponent_color = 'w' if color == 'b' else 'b'
 
-        #loop through each direction defined by piece
         for d_row, d_col in directions:
             current_row = row + d_row
             current_col = col + d_col
 
-            #keep sliding till board edge
             while 1 <= current_row <= 8 and 1 <= current_col <= 8:
                 target_sq = coords_to_square(current_row, current_col)
                 target_piece = self.board.get(target_sq)
 
                 if not target_piece:
-                    #square is empty ? add move and continue sliding
                     moves.append((from_sq, target_sq))
                     current_row += d_row
                     current_col += d_col
-
                 else:
-                    #square is occupied: check if its opponents's piece
                     if target_piece[0] == opponent_color:
-                        #capture & stop sliding
                         moves.append((from_sq, target_sq))
                     break
         return moves
 
-    #=== Rook moves ====
+    # === Rook moves ====
     def get_rook_moves(self, from_sq: str, color: str) -> list[tuple[str, str]]:
         directions = [
-            (0, 1), (0, -1), #horizontal
-            (1, 0), (-1, 0) #vertical
+            (0, 1), (0, -1),
+            (1, 0), (-1, 0)
         ]
         return self.get_directional_moves(from_sq, color, directions)
 
-    #=== Bishop moves ===
+    # === Bishop moves ===
     def get_bishop_moves(self, from_sq: str, color: str) -> list[tuple[str, str]]:
         directions = [
             (1, 1), (1, -1),
@@ -289,12 +308,11 @@ class ChessEngine:
         ]
         return self.get_directional_moves(from_sq, color, directions)
 
-    #=== Queen moves ===
+    # === Queen moves ===
     def get_queen_moves(self, from_sq: str, color: str) -> list[tuple[str, str]]:
-        #combines bishoop and rook moves
         directions = [
-            (0, 1), (0, -1), (1, 0), (-1, 0), #Rook moves
-            (1, 1), (1, -1), (-1, 1), (-1, -1) #Bishop moves
+            (0, 1), (0, -1), (1, 0), (-1, 0),
+            (1, 1), (1, -1), (-1, 1), (-1, -1)
         ]
         return self.get_directional_moves(from_sq, color, directions)
 
@@ -303,29 +321,25 @@ class ChessEngine:
         row, col = square_to_coords(from_sq)
         opponent_color = 'w' if color == 'b' else 'b'
 
-        #King moves one step in all 8 directions
-        knight_deltas = [
+        king_deltas = [
             (0, 1), (0, -1), (1, 0), (-1, 0),
             (1, 1), (1, -1), (-1, 1), (-1, -1)
         ]
 
-        for d_row, d_col in knight_deltas:
+        for d_row, d_col in king_deltas:
             target_row = row + d_row
             target_col = col + d_col
             target_sq = coords_to_square(target_row, target_col)
 
             if target_sq:
                 target_piece = self.board.get(target_sq)
-
-                #move is valid if square is empty or contains an opponent piece
                 if not target_piece or target_piece[0] == opponent_color:
                     moves.append((from_sq, target_sq))
-                    
+
         # Castling moves
         opponent_color = "w" if color == "b" else "b"
         if not self.is_in_check(color):
             if color == "w" and from_sq == "e1":
-                # White kingside (O-O): e1 -> g1, rook h1 -> f1
                 if (
                     self.castling_rights.get("wK")
                     and self.board.get("h1") == "wr"
@@ -336,7 +350,6 @@ class ChessEngine:
                 ):
                     moves.append(("e1", "g1"))
 
-                # White queenside (O-O-O): e1 -> c1, rook a1 -> d1
                 if (
                     self.castling_rights.get("wQ")
                     and self.board.get("a1") == "wr"
@@ -349,7 +362,6 @@ class ChessEngine:
                     moves.append(("e1", "c1"))
 
             elif color == "b" and from_sq == "e8":
-                # Black kingside (O-O): e8 -> g8, rook h8 -> f8
                 if (
                     self.castling_rights.get("bK")
                     and self.board.get("h8") == "br"
@@ -360,7 +372,6 @@ class ChessEngine:
                 ):
                     moves.append(("e8", "g8"))
 
-                # Black queenside (O-O-O): e8 -> c8, rook a8 -> d8
                 if (
                     self.castling_rights.get("bQ")
                     and self.board.get("a8") == "br"
@@ -373,12 +384,10 @@ class ChessEngine:
                     moves.append(("e8", "c8"))
 
         return moves
-    
+
     # ==== ATTACK DETECTION ==== #
 
     def is_square_attacked(self, target_sq: str, by_color: str) -> bool:
-        #Determines if 'target_sq' is attacked by any piece of 'by_color'.
-        #Check 8 directions for sliding pieces and specific positions for King, Knight, and pawn.
         opponent_king = 'k'
         opponent_queen = 'q'
         opponent_rook = 'r'
@@ -386,19 +395,13 @@ class ChessEngine:
         opponent_knight = 'n'
         opponent_pawn = 'p'
 
-        #The pieces will have a prefix e.g. 'bk'
         opponent_piece_code_prefix = by_color
-
         target_row, target_col = square_to_coords(target_sq)
 
         # 1. Check for sliding pieces
-        #Directions: (d_row, d_col, piece_types_to_look_for)
         sliding_checks = [
-            # Rook/queen directions (straight)
             (0, 1, [opponent_rook, opponent_queen]), (0, -1, [opponent_rook, opponent_queen]),
             (1, 0, [opponent_rook, opponent_queen]), (-1, 0, [opponent_rook, opponent_queen]),
-
-            # Bishop/Queen directions (diagonal)
             (1, 1, [opponent_bishop, opponent_queen]), (1, -1, [opponent_bishop, opponent_queen]),
             (-1, 1, [opponent_bishop, opponent_queen]), (-1, -1, [opponent_bishop, opponent_queen]),
         ]
@@ -412,14 +415,10 @@ class ChessEngine:
                 piece_code = self.board.get(current_sq)
 
                 if piece_code:
-                    # Found a piece! check if it's the attacking type
                     if piece_code[0] == by_color and piece_code[1] in piece_types:
                         return True
-
-                    # Blocked by own piece or non-threathening opponent piece
                     break
 
-                #keep sliding
                 current_col += d_col
                 current_row += d_row
 
@@ -439,10 +438,10 @@ class ChessEngine:
                 if piece_code == opponent_piece_code_prefix + opponent_knight:
                     return True
 
-        # 3. Check for Pawn Attacks(Reverse Movement)
-        pawn_direction = -1 if by_color == 'w' else 1 #pawns attack 'down for white', 'up' for black
+        # 3. Check for Pawn Attacks (Reverse Movement)
+        pawn_direction = -1 if by_color == 'w' else 1
 
-        for d_col in [-1, 1]: #check diagonals
+        for d_col in [-1, 1]:
             check_row = target_row + pawn_direction
             check_col = target_col + d_col
             check_sq = coords_to_square(check_row, check_col)
@@ -471,48 +470,38 @@ class ChessEngine:
         return False
 
     def is_in_check(self, color: str) -> bool:
-        #determines if the King of 'color' is under attack.
         king_code = color + 'k'
         king_sq = None
-        
-        # 1.Find the King's position
+
         for sq, piece_code in self.board.items():
             if piece_code == king_code:
                 king_sq = sq
                 break
 
         if not king_sq:
-            # Should only happen in end-game situations like checkmate/stalemate scenarios 
-            # where the king might have been captured (though this engine doesn't track game over yet).
             return False
-        
-        # 2.Check if the King's square is attacked by the opponent
+
         opponent_color = 'w' if color == 'b' else 'b'
         return self.is_square_attacked(king_sq, opponent_color)
-    
+
     # ==== GAME STATUS ===== #
 
     def process_move(self, from_sq: str, to_sq: str, color: str) -> dict:
-        
         legal_moves = self.get_legal_moves(color)
-        
+
         if (from_sq, to_sq) in legal_moves:
-            # Move is valid, execute it permanently
             captured = self.make_move(from_sq, to_sq)
-            
-            # Determine the state of the opponent after this move
             opponent_color = 'b' if color == 'w' else 'w'
             status = self.get_game_status(opponent_color)
-            
+
             return {
                 "success": True,
                 "captured": captured,
-                "new_status": status # 'check', 'checkmate', 'stalemate', or 'normal'
+                "new_status": status
             }
-        
+
         return {"success": False, "message": "Illegal move for " + color}
 
-    # Define the state of the Game for a Specific Player.
     def get_game_status(self, color: str) -> str:
         in_check = self.is_in_check(color)
         legal_moves = self.get_legal_moves(color)
@@ -521,20 +510,19 @@ class ChessEngine:
             if in_check:
                 return "checkmate"
             return "stalemate"
-        
+
         if in_check:
             return "check"
-        
+
         return "normal"
-    
+
     # ===== AI ===== #
-    
-    #Game Logic (move execution, evaluation)
+
     def evaluate(self) -> float:
         score = 0
         for piece_code in self.board.values():
             if piece_code:
-                color = 1 if piece_code[0] == 'b' else - 1
+                color = 1 if piece_code[0] == 'b' else -1
                 piece_type = piece_code[1]
                 score += color * piece_values.get(piece_type, 0)
 
@@ -552,7 +540,6 @@ class ChessEngine:
 
         return 0.0
 
-    #--- Core Algorithm(Minimax, Find Best move)
     def minimax(self, depth: int, maximizing_player: bool) -> float:
         current_color = 'b' if maximizing_player else 'w'
 
@@ -569,9 +556,7 @@ class ChessEngine:
             max_eval = float('-inf')
             for from_sq, to_sq in legal_moves:
                 captured_piece = self.make_move(from_sq, to_sq)
-
                 eval_score = self.minimax(depth - 1, False)
-
                 self.undo_move(from_sq, to_sq, captured_piece)
                 if eval_score > max_eval:
                     max_eval = eval_score
@@ -581,16 +566,13 @@ class ChessEngine:
             min_eval = float('inf')
             for from_sq, to_sq in legal_moves:
                 captured_piece = self.make_move(from_sq, to_sq)
-
                 eval_score = self.minimax(depth - 1, True)
-
                 self.undo_move(from_sq, to_sq, captured_piece)
                 if eval_score < min_eval:
                     min_eval = eval_score
             return min_eval
 
     def find_best_move(self, ai_color: str) -> tuple[str | None, str | None]:
-        #initiates the minimax search and returns best move
         maximizing_player = ai_color == 'b'
         current_color = ai_color
 
@@ -603,14 +585,12 @@ class ChessEngine:
 
         for from_sq, to_sq in ai_legal_moves:
             captured_piece = self.make_move(from_sq, to_sq)
-
             eval_score = self.minimax(
                 search_depth - 1,
                 not maximizing_player
             )
             self.undo_move(from_sq, to_sq, captured_piece)
 
-            #check if move is better than current best
             if maximizing_player:
                 if eval_score > best_eval:
                     best_eval = eval_score
@@ -626,5 +606,5 @@ class ChessEngine:
 
         return None, None
 
-#TODO
-# en passant, peice promotion, piece-square tables, move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
+# TODO
+# piece promotion, piece-square tables, move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
