@@ -44,12 +44,13 @@ function sleep(ms) {
 }
 // === Rendering ===
 function renderPiece(square, pieceCode) {
+    square.innerHTML = '';
     if (pieceCode && pieceSVGMap[pieceCode]) {
-        const svgPath = pieceSVGMap[pieceCode];
-        square.innerHTML = `<img src="${svgPath}" alt="${pieceCode}" class="w-10/12 h-10/12 object-contain">`;
-    }
-    else {
-        square.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = pieceSVGMap[pieceCode];
+        img.alt = pieceCode;
+        img.className = 'w-10/12 h-10/12 object-contain';
+        square.appendChild(img);
     }
 }
 function syncBoardDOM() {
@@ -112,27 +113,104 @@ function updateTurnIndicator(customText) {
         indicator.textContent = customText !== null && customText !== void 0 ? customText : `${label} to Move`;
     }
 }
-function updateCheckVisuals(isCheck = false, color) {
-    const kingCode = `${color}k`;
-    let kingSq = null;
-    for (const [sq, piece] of Object.entries(boardState)) {
-        if (piece === kingCode) {
-            kingSq = sq;
-            break;
+function updateCheckVisuals(isWhiteInCheck, isBlackInCheck) {
+    var _a;
+    const checkClasses = [
+        'ring-4',
+        'ring-red-500',
+        'shadow-[0_0_20px_rgba(239,68,68,0.8)]',
+        'animate-pulse',
+    ];
+    document.querySelectorAll('[data-row]').forEach((el) => {
+        el.classList.remove(...checkClasses);
+    });
+    const checks = [
+        { inCheck: isWhiteInCheck, kingCode: 'wk' },
+        { inCheck: isBlackInCheck, kingCode: 'bk' },
+    ];
+    for (const { inCheck, kingCode } of checks) {
+        if (!inCheck)
+            continue;
+        const kingEntry = Object.entries(boardState).find(([, piece]) => piece === kingCode);
+        if (kingEntry) {
+            (_a = document.getElementById(kingEntry[0])) === null || _a === void 0 ? void 0 : _a.classList.add(...checkClasses);
         }
     }
-    document.querySelectorAll('[data-row]').forEach((el) => {
-        el.classList.remove('ring-4', 'ring-red-500', 'shadow-[0_0_20px_rgba(239,68,68,0.8)]', 'animate-pulse');
+}
+// === Piece Promotion ===
+function isPromotionMove(pieceCode, toId) {
+    if (!pieceCode || pieceCode.charAt(1) !== 'p')
+        return false;
+    const color = pieceCode.charAt(0);
+    const rank = toId.charAt(1);
+    return (color === 'w' && rank === '8') || (color === 'b' && rank === '1');
+}
+function promptPromotionPiece(color) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('promotion-modal');
+        const choicesContainer = document.getElementById('promotion-choices');
+        if (!modal || !choicesContainer) {
+            resolve('q');
+            return;
+        }
+        const options = ['q', 'r', 'b', 'n'];
+        choicesContainer.innerHTML = '';
+        const closeModal = (choice) => {
+            modal.classList.add('hidden');
+            choicesContainer.innerHTML = '';
+            resolve(choice);
+        };
+        for (const promoType of options) {
+            const code = `${color}${promoType}`;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className =
+                'w-16 h-16 flex items-center justify-center bg-yellow-50 rounded-md hover:ring-2 hover:ring-blue-400 cursor-pointer';
+            const img = document.createElement('img');
+            img.src = pieceSVGMap[code];
+            img.alt = code;
+            img.className = 'w-12 h-12 object-contain';
+            btn.appendChild(img);
+            btn.addEventListener('click', () => closeModal(promoType));
+            choicesContainer.appendChild(btn);
+        }
+        modal.classList.remove('hidden');
     });
-    if (!isCheck || !kingSq)
-        return;
-    const kingElement = document.getElementById(kingSq);
-    if (kingElement) {
-        kingElement.classList.add('ring-4', 'ring-red-500', 'shadow-[0_0_20px_rgba(239,68,68,0.8)]', 'animate-pulse');
+}
+// === Backend Communication ===
+function applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion) {
+    var _a, _b, _c, _d;
+    boardState[fromId] = null;
+    // Standard destination squares: g1/c1 for White, g8/c8 for Black
+    if (movingPiece === 'wk' && fromId === 'e1' && toId === 'g1') {
+        boardState['g1'] = 'wk';
+        boardState['f1'] = (_a = boardState['h1']) !== null && _a !== void 0 ? _a : null;
+        boardState['h1'] = null;
+    }
+    else if (movingPiece === 'wk' && fromId === 'e1' && toId === 'c1') {
+        boardState['c1'] = 'wk';
+        boardState['d1'] = (_b = boardState['a1']) !== null && _b !== void 0 ? _b : null;
+        boardState['a1'] = null;
+    }
+    else if (movingPiece === 'bk' && fromId === 'e8' && toId === 'g8') {
+        boardState['g8'] = 'bk';
+        boardState['f8'] = (_c = boardState['h8']) !== null && _c !== void 0 ? _c : null;
+        boardState['h8'] = null;
+    }
+    else if (movingPiece === 'bk' && fromId === 'e8' && toId === 'c8') {
+        boardState['c8'] = 'bk';
+        boardState['d8'] = (_d = boardState['a8']) !== null && _d !== void 0 ? _d : null;
+        boardState['a8'] = null;
+    }
+    else if (promotion && movingPiece.charAt(1) === 'p') {
+        boardState[toId] = `${movingColor}${promotion}`;
+    }
+    else {
+        boardState[toId] = movingPiece;
     }
 }
-async function submitMoveToBackend(fromId, toId) {
-    var _a, _b, _c, _d, _e;
+async function submitMoveToBackend(fromId, toId, promotion) {
+    var _a;
     if (isRequestInFlight)
         return;
     isRequestInFlight = true;
@@ -142,29 +220,7 @@ async function submitMoveToBackend(fromId, toId) {
     const movingColor = currentPlayer;
     const movingPiece = (_a = boardState[fromId]) !== null && _a !== void 0 ? _a : null;
     if (movingPiece) {
-        boardState[toId] = movingPiece;
-        boardState[fromId] = null;
-        // Instant UI update for castling
-        if (movingPiece === 'wk' && fromId === 'e1') {
-            if (toId === 'g1') {
-                boardState['f1'] = (_b = boardState['h1']) !== null && _b !== void 0 ? _b : null;
-                boardState['h1'] = null;
-            }
-            else if (toId === 'c1') {
-                boardState['d1'] = (_c = boardState['a1']) !== null && _c !== void 0 ? _c : null;
-                boardState['a1'] = null;
-            }
-        }
-        else if (movingPiece === 'bk' && fromId === 'e8') {
-            if (toId === 'g8') {
-                boardState['f8'] = (_d = boardState['h8']) !== null && _d !== void 0 ? _d : null;
-                boardState['h8'] = null;
-            }
-            else if (toId === 'c8') {
-                boardState['d8'] = (_e = boardState['a8']) !== null && _e !== void 0 ? _e : null;
-                boardState['a8'] = null;
-            }
-        }
+        applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion);
         syncBoardDOM();
     }
     if (movingColor === 'w') {
@@ -180,6 +236,7 @@ async function submitMoveToBackend(fromId, toId) {
                     from: fromId,
                     to: toId,
                     color: movingColor,
+                    promotion,
                     boardState: previousBoardState,
                     castlingRights: previousCastlingRights,
                 }),
@@ -210,8 +267,7 @@ async function submitMoveToBackend(fromId, toId) {
             currentPlayer = result.currentPlayer;
         }
         updateTurnIndicator();
-        updateCheckVisuals(Boolean(result.isWhiteInCheck), 'w');
-        updateCheckVisuals(Boolean(result.isBlackInCheck), 'b');
+        updateCheckVisuals(Boolean(result.isWhiteInCheck), Boolean(result.isBlackInCheck));
         if (result.status) {
             console.log(`Game status: ${result.status}`);
         }
@@ -229,7 +285,8 @@ async function submitMoveToBackend(fromId, toId) {
     }
 }
 // === Click Handling ===
-function handleSquareClick(event) {
+async function handleSquareClick(event) {
+    var _a;
     if (isRequestInFlight)
         return;
     const clickedElement = event.target;
@@ -242,23 +299,18 @@ function handleSquareClick(event) {
             return;
         }
         const fromSquareId = selectedSquare.id;
-        let toSquareId = square.id;
-        const selectedPiece = boardState[fromSquareId];
-        // Allow castling by clicking King -> friendly Rook
-        if (selectedPiece === 'wk' && fromSquareId === 'e1') {
-            if (toSquareId === 'g1')
-                toSquareId = 'g1';
-            else if (toSquareId === 'c1')
-                toSquareId = 'c1';
-        }
-        else if (selectedPiece === 'bk' && fromSquareId === 'e8') {
-            if (toSquareId === 'g8')
-                toSquareId = 'g8';
-            else if (toSquareId === 'c8')
-                toSquareId = 'c8';
-        }
+        const toSquareId = square.id;
+        const selectedPiece = (_a = boardState[fromSquareId]) !== null && _a !== void 0 ? _a : null;
         clearSelection();
-        void submitMoveToBackend(fromSquareId, toSquareId);
+        if (isPromotionMove(selectedPiece, toSquareId)) {
+            const promoColor = ((selectedPiece === null || selectedPiece === void 0 ? void 0 : selectedPiece.charAt(0)) === 'b' ? 'b' : 'w');
+            const chosenPromotion = await promptPromotionPiece(promoColor);
+            if (!chosenPromotion)
+                return;
+            await submitMoveToBackend(fromSquareId, toSquareId, chosenPromotion);
+            return;
+        }
+        await submitMoveToBackend(fromSquareId, toSquareId);
         return;
     }
     const piece = boardState[square.id];
@@ -272,6 +324,8 @@ document.addEventListener('DOMContentLoaded', () => {
     updateTurnIndicator();
     const board = document.getElementById('chess-board');
     if (board) {
-        board.addEventListener('click', handleSquareClick);
+        board.addEventListener('click', (event) => {
+            void handleSquareClick(event);
+        });
     }
 });
