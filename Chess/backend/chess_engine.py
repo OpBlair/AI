@@ -49,11 +49,14 @@ class ChessEngine:
         self._rights_stack: list[dict[str, bool]] = []
         self._ep_stack: list[str | None] = []
         self._ep_captured_stack: list[tuple[str, str] | None] = []
+        self._promotion_stack: list[bool] = []
 
-    # ==== STATE MANAGEMENT ==== #
-
-    def make_move(self, from_sq: str, to_sq: str) -> str | None:
-        # Save castling rights and en passant snapshots so undo_move can restore exact state
+    def make_move(
+        self,
+        from_sq: str,
+        to_sq: str,
+        promotion_piece: str = "q",
+    ) -> str | None:
         self._rights_stack.append(self.castling_rights.copy())
         self._ep_stack.append(self.en_passant_target)
 
@@ -85,7 +88,19 @@ class ChessEngine:
 
         self._ep_captured_stack.append(ep_captured)
 
-        self.board[to_sq] = piece_to_move
+        # Check if pawn reaches promotion rank (8 for white, 1 for black)
+        is_promotion = piece_to_move[1] == "p" and (
+            (piece_to_move[0] == "w" and to_row == 8)
+            or (piece_to_move[0] == "b" and to_row == 1)
+        )
+        self._promotion_stack.append(is_promotion)
+
+        if is_promotion:
+            promo_type = promotion_piece if promotion_piece in ("q", "r", "b", "n") else "q"
+            self.board[to_sq] = piece_to_move[0] + promo_type
+        else:
+            self.board[to_sq] = piece_to_move
+
         self.board[from_sq] = None
 
         # Set en passant target only on a 2-square pawn push; clear it on all other moves
@@ -130,8 +145,14 @@ class ChessEngine:
 
     def undo_move(self, from_sq: str, to_sq: str, captured_piece: str | None) -> None:
         piece_to_move = self.board.get(to_sq)
+        was_promotion = self._promotion_stack.pop() if self._promotion_stack else False
 
-        self.board[from_sq] = piece_to_move
+        if was_promotion and piece_to_move:
+            # Revert promoted piece back to a pawn of the same color
+            self.board[from_sq] = piece_to_move[0] + "p"
+        else:
+            self.board[from_sq] = piece_to_move
+
         self.board[to_sq] = captured_piece
 
         ep_info = self._ep_captured_stack.pop() if self._ep_captured_stack else None
@@ -197,9 +218,9 @@ class ChessEngine:
     def get_pawn_moves(self, from_sq: str, color: str) -> list[tuple[str, str]]:
         moves = []
         row, col = square_to_coords(from_sq)
-        direction = 1 if color == 'w' else -1
+        direction = 1 if color == "w" else -1
 
-        # One Square Forward
+        # One Square Forward (includes forward promotion moves)
         one_step_row = row + direction
         one_step_sq = coords_to_square(one_step_row, col)
 
@@ -207,7 +228,7 @@ class ChessEngine:
             moves.append((from_sq, one_step_sq))
 
             # Two Square forward (only when starting)
-            start_rank = 2 if color == 'w' else 7
+            start_rank = 2 if color == "w" else 7
             if row == start_rank:
                 two_step_row = row + 2 * direction
                 two_step_sq = coords_to_square(two_step_row, col)
@@ -215,8 +236,8 @@ class ChessEngine:
                 if two_step_sq and not self.board.get(two_step_sq):
                     moves.append((from_sq, two_step_sq))
 
-        # Captures (Diagonal moves + En Passant)
-        opponent_color = 'w' if color == 'b' else 'b'
+        # Captures (Diagonal moves + En Passant; includes capture-promotions)
+        opponent_color = "w" if color == "b" else "b"
         capture_row = row + direction
 
         # Left diagonal
@@ -228,7 +249,7 @@ class ChessEngine:
                 moves.append((from_sq, left_capture_sq))
             elif left_capture_sq == self.en_passant_target:
                 ep_pawn_sq = coords_to_square(row, left_col)
-                if ep_pawn_sq and self.board.get(ep_pawn_sq) == opponent_color + 'p':
+                if ep_pawn_sq and self.board.get(ep_pawn_sq) == opponent_color + "p":
                     moves.append((from_sq, left_capture_sq))
 
         # Right diagonal
@@ -240,7 +261,7 @@ class ChessEngine:
                 moves.append((from_sq, right_capture_sq))
             elif right_capture_sq == self.en_passant_target:
                 ep_pawn_sq = coords_to_square(row, right_col)
-                if ep_pawn_sq and self.board.get(ep_pawn_sq) == opponent_color + 'p':
+                if ep_pawn_sq and self.board.get(ep_pawn_sq) == opponent_color + "p":
                     moves.append((from_sq, right_capture_sq))
 
         return moves
@@ -486,18 +507,24 @@ class ChessEngine:
 
     # ==== GAME STATUS ===== #
 
-    def process_move(self, from_sq: str, to_sq: str, color: str) -> dict:
+    def process_move(
+        self,
+        from_sq: str,
+        to_sq: str,
+        color: str,
+        promotion_piece: str = "q",
+    ) -> dict:
         legal_moves = self.get_legal_moves(color)
 
         if (from_sq, to_sq) in legal_moves:
-            captured = self.make_move(from_sq, to_sq)
-            opponent_color = 'b' if color == 'w' else 'w'
+            captured = self.make_move(from_sq, to_sq, promotion_piece=promotion_piece)
+            opponent_color = "b" if color == "w" else "w"
             status = self.get_game_status(opponent_color)
 
             return {
                 "success": True,
                 "captured": captured,
-                "new_status": status
+                "new_status": status,
             }
 
         return {"success": False, "message": "Illegal move for " + color}
