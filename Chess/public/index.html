@@ -8,7 +8,50 @@
 </head>
 <body class="bg-gray-100 flex items-center justify-center min-h-screen p-2 sm:p-4">
 
-    <main id="game-container" class="flex flex-col items-center gap-3 w-full max-w-sm md:max-w-xl lg:max-w-2xl">
+    <!-- Pre-Game Mode Menu -->
+    <section
+        id="start-menu"
+        aria-labelledby="start-menu-title"
+        class="w-full max-w-md bg-white p-6 rounded-xl shadow-xl border border-gray-200 flex flex-col gap-5 text-center"
+    >
+        <div class="flex flex-col gap-1">
+            <h1 id="start-menu-title" class="text-2xl font-bold text-stone-900">Chess</h1>
+            <p class="text-sm text-gray-600">Select a game mode to start</p>
+        </div>
+
+        <div class="flex flex-col gap-3">
+            <button
+                id="btn-mode-ai"
+                type="button"
+                class="w-full py-3 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold shadow transition cursor-pointer"
+            >
+                Play vs AI (Human vs Computer)
+            </button>
+
+            <button
+                id="btn-mode-pvp"
+                type="button"
+                class="w-full py-3 px-4 rounded-lg bg-stone-800 hover:bg-stone-900 text-white font-semibold shadow transition cursor-pointer"
+            >
+                Play vs Human (2 Players)
+            </button>
+        </div>
+    </section>
+
+    <!-- Game Screen (hidden until a mode is selected) -->
+    <main id="game-screen" class="hidden flex-col items-center gap-3 w-full max-w-sm md:max-w-xl lg:max-w-2xl">
+
+        <!-- Top Bar: Active Mode + Change Mode -->
+        <div class="w-full max-w-lg mx-auto pl-6 sm:pl-7 flex items-center justify-between gap-2 text-sm">
+            <span id="active-mode-label" class="font-semibold text-gray-700">Mode: Human vs AI</span>
+            <button
+                id="btn-back-to-menu"
+                type="button"
+                class="px-3 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-medium shadow-sm transition cursor-pointer"
+            >
+                Change Mode
+            </button>
+        </div>
 
         <!-- Turn Indicator -->
         <div class="w-full max-w-lg mx-auto pl-6 sm:pl-7">
@@ -65,7 +108,6 @@
         </div>
     </main>
 
-    <!-- Ensure this points to compiled JS if authoring in TypeScript -->
     <script src="board.js" type="module"></script>
 </body>
 </html>

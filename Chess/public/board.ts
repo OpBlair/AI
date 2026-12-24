@@ -14,6 +14,7 @@ let currentPlayer: 'w' | 'b' = 'w';
 let isRequestInFlight = false;
 
 type PromotionPiece = 'q' | 'r' | 'b' | 'n';
+type GameMode = 'ai' | 'pvp';
 
 interface CastlingRights {
 	wK: boolean;
@@ -26,6 +27,7 @@ interface MoveResponse {
 	valid?: boolean;
 	boardState?: Record<string, string | null>;
 	castlingRights?: CastlingRights;
+	enPassantTarget?: string | null;
 	currentPlayer?: 'w' | 'b';
 	isWhiteInCheck?: boolean;
 	isBlackInCheck?: boolean;
@@ -40,13 +42,18 @@ let castlingRights: CastlingRights = {
 	bQ: true,
 };
 
-// Board state synced from backend
-let boardState: Record<string, string | null> = {
+let enPassantTarget: string | null = null;
+let gameMode: GameMode = 'ai';
+
+const INITIAL_BOARD_STATE: Record<string, string | null> = {
 	'a8': 'br', 'b8': 'bn', 'c8': 'bb', 'd8': 'bq', 'e8': 'bk', 'f8': 'bb', 'g8': 'bn', 'h8': 'br',
 	'a7': 'bp', 'b7': 'bp', 'c7': 'bp', 'd7': 'bp', 'e7': 'bp', 'f7': 'bp', 'g7': 'bp', 'h7': 'bp',
 	'a2': 'wp', 'b2': 'wp', 'c2': 'wp', 'd2': 'wp', 'e2': 'wp', 'f2': 'wp', 'g2': 'wp', 'h2': 'wp',
 	'a1': 'wr', 'b1': 'wn', 'c1': 'wb', 'd1': 'wq', 'e1': 'wk', 'f1': 'wb', 'g1': 'wn', 'h1': 'wr',
 };
+
+// Board state synced from backend
+let boardState: Record<string, string | null> = { ...INITIAL_BOARD_STATE };
 
 // Piece SVG path mapping
 const pieceSVGMap: Record<string, string> = {
@@ -126,7 +133,7 @@ function createBoard(): void {
 	}
 }
 
-// === Selection & Turn UI ===
+// === Selection, Mode & Turn UI ===
 
 const getHighlightClasses = () => highlightClass.split(' ');
 
@@ -178,6 +185,48 @@ function updateCheckVisuals(isWhiteInCheck: boolean, isBlackInCheck: boolean): v
 			document.getElementById(kingEntry[0])?.classList.add(...checkClasses);
 		}
 	}
+}
+
+function resetGameState(): void {
+	boardState = { ...INITIAL_BOARD_STATE };
+	castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
+	enPassantTarget = null;
+	currentPlayer = 'w';
+	isRequestInFlight = false;
+	clearSelection();
+	syncBoardDOM();
+	updateTurnIndicator();
+	updateCheckVisuals(false, false);
+}
+
+function updateModeLabel(): void {
+	const modeLabel = document.getElementById('active-mode-label');
+	if (modeLabel) {
+		modeLabel.textContent = gameMode === 'pvp' ? 'Mode: Human vs Human' : 'Mode: Human vs AI';
+	}
+}
+
+function startGame(selectedMode: GameMode): void {
+	gameMode = selectedMode;
+	resetGameState();
+	updateModeLabel();
+
+	const menu = document.getElementById('start-menu');
+	const gameScreen = document.getElementById('game-screen');
+	menu?.classList.add('hidden');
+	gameScreen?.classList.remove('hidden');
+	gameScreen?.classList.add('flex');
+}
+
+function showMenu(): void {
+	isRequestInFlight = false;
+	clearSelection();
+
+	const menu = document.getElementById('start-menu');
+	const gameScreen = document.getElementById('game-screen');
+	gameScreen?.classList.add('hidden');
+	gameScreen?.classList.remove('flex');
+	menu?.classList.remove('hidden');
 }
 
 // === Piece Promotion ===
@@ -237,6 +286,10 @@ function applyOptimisticMove(
 	movingColor: 'w' | 'b',
 	promotion?: PromotionPiece
 ): void {
+	const fromCol = fromId.charAt(0);
+	const fromRank = fromId.charAt(1);
+	const toCol = toId.charAt(0);
+
 	boardState[fromId] = null;
 
 	// Standard destination squares: g1/c1 for White, g8/c8 for Black
@@ -256,6 +309,14 @@ function applyOptimisticMove(
 		boardState['c8'] = 'bk';
 		boardState['d8'] = boardState['a8'] ?? null;
 		boardState['a8'] = null;
+	} else if (
+		movingPiece.charAt(1) === 'p' &&
+		fromCol !== toCol &&
+		!boardState[toId] &&
+		toId === enPassantTarget
+	) {
+		boardState[toId] = movingPiece;
+		boardState[`${toCol}${fromRank}`] = null;
 	} else if (promotion && movingPiece.charAt(1) === 'p') {
 		boardState[toId] = `${movingColor}${promotion}`;
 	} else {
@@ -273,6 +334,7 @@ async function submitMoveToBackend(
 
 	const previousBoardState = { ...boardState };
 	const previousCastlingRights = { ...castlingRights };
+	const previousEnPassantTarget = enPassantTarget;
 	const previousPlayer = currentPlayer;
 	const movingColor = currentPlayer;
 	const movingPiece = boardState[fromId] ?? null;
@@ -284,7 +346,7 @@ async function submitMoveToBackend(
 
 	if (movingColor === 'w') {
 		currentPlayer = 'b';
-		updateTurnIndicator('Black is thinking...');
+		updateTurnIndicator(gameMode === 'ai' ? 'Black is thinking...' : undefined);
 	}
 
 	try {
@@ -297,6 +359,8 @@ async function submitMoveToBackend(
 					to: toId,
 					color: movingColor,
 					promotion,
+					gameMode,
+					enPassantTarget: previousEnPassantTarget,
 					boardState: previousBoardState,
 					castlingRights: previousCastlingRights,
 				}),
@@ -314,6 +378,7 @@ async function submitMoveToBackend(
 			console.log(result.message || `Illegal move: ${fromId} -> ${toId}`);
 			boardState = previousBoardState;
 			castlingRights = previousCastlingRights;
+			enPassantTarget = previousEnPassantTarget;
 			currentPlayer = previousPlayer;
 			syncBoardDOM();
 			updateTurnIndicator();
@@ -327,6 +392,10 @@ async function submitMoveToBackend(
 
 		if (result.castlingRights) {
 			castlingRights = result.castlingRights;
+		}
+
+		if ('enPassantTarget' in result) {
+			enPassantTarget = result.enPassantTarget ?? null;
 		}
 
 		if (result.currentPlayer) {
@@ -343,6 +412,7 @@ async function submitMoveToBackend(
 		console.error('Failed to communicate with backend:', error);
 		boardState = previousBoardState;
 		castlingRights = previousCastlingRights;
+		enPassantTarget = previousEnPassantTarget;
 		currentPlayer = previousPlayer;
 		syncBoardDOM();
 		updateTurnIndicator();
@@ -401,4 +471,8 @@ document.addEventListener('DOMContentLoaded', () => {
 			void handleSquareClick(event);
 		});
 	}
+
+	document.getElementById('btn-mode-ai')?.addEventListener('click', () => startGame('ai'));
+	document.getElementById('btn-mode-pvp')?.addEventListener('click', () => startGame('pvp'));
+	document.getElementById('btn-back-to-menu')?.addEventListener('click', () => showMenu());
 });
