@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,20 +8,35 @@
 </head>
 <body class="bg-gray-100 flex items-center justify-center min-h-screen p-2 sm:p-4">
 
-    <div id="game-container" class="flex flex-col items-center w-full max-w-sm md:max-w-xl lg:max-w-2xl">
+    <main id="game-container" class="flex flex-col items-center gap-3 w-full max-w-sm md:max-w-xl lg:max-w-2xl">
 
-        <div id="turn-indicator-container" class="w-full max-w-lg mx-auto p-4 flex justify-center items-center rounded-lg shadow-md transition-colors duration-500">
-        <h2 id="turn-indicator" 
-            class="text-2xl font-bold text-center p-3">
-            </h2>
+        <!-- Turn Indicator -->
+        <div class="w-full max-w-lg mx-auto pl-6 sm:pl-7">
+            <div id="turn-indicator-container" class="w-full px-4 py-2 flex justify-center items-center rounded-lg shadow-md transition-colors duration-500">
+                <h2 id="turn-indicator" class="text-xl sm:text-2xl font-bold text-center"></h2>
+            </div>
         </div>
 
-        <!-- pl-5 only on small screens so the rank labels don't run off the edge -->
-        <div id="board-wrapper" class="w-full max-w-lg mx-auto pl-5 sm:pl-0 pb-6">
+        <!-- Piece Promotion Overlay -->
+        <div
+            id="promotion-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="promotion-modal-title"
+            class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+        >
+            <div class="bg-stone-900 text-white p-5 rounded-lg shadow-xl flex flex-col items-center gap-4">
+                <p id="promotion-modal-title" class="font-semibold text-base">Choose promotion piece</p>
+                <div id="promotion-choices" class="flex gap-3"></div>
+            </div>
+        </div>
+
+        <!-- Board + Rank/File Labels -->
+        <div id="board-wrapper" class="w-full max-w-lg mx-auto pl-6 sm:pl-7 pb-6">
             <div class="relative">
 
-                <!-- Rank labels: hang outside the left edge, no effect on board size -->
-                <div id="rank-labels" class="absolute right-full top-0 h-full w-5 sm:w-6 flex flex-col py-0.5 text-xs sm:text-sm font-semibold text-gray-600 select-none">
+                <!-- Rank labels: hang outside the left edge -->
+                <div id="rank-labels" class="absolute right-full top-0 h-full w-6 sm:w-7 flex flex-col py-0.5 text-xs sm:text-sm font-semibold text-gray-600 select-none">
                     <span class="flex-1 flex items-center justify-center">8</span>
                     <span class="flex-1 flex items-center justify-center">7</span>
                     <span class="flex-1 flex items-center justify-center">6</span>
@@ -32,8 +47,8 @@
                     <span class="flex-1 flex items-center justify-center">1</span>
                 </div>
 
-                <!-- Board: original classes, original size -->
-                <div id="chess-board" class="grid grid-cols-8 shadow-2xl border-2 border-gray-800 max-w-lg w-full aspect-square"></div>
+                <!-- Board -->
+                <div id="chess-board" class="grid grid-cols-8 shadow-2xl border-2 border-gray-800 w-full aspect-square"></div>
 
                 <!-- File labels: hang outside the bottom edge -->
                 <div id="file-labels" class="absolute top-full left-0 w-full flex px-0.5 pt-1 text-xs sm:text-sm font-semibold text-gray-600 select-none">
@@ -48,8 +63,9 @@
                 </div>
             </div>
         </div>
-    </div>
+    </main>
 
+    <!-- Ensure this points to compiled JS if authoring in TypeScript -->
     <script src="board.js" type="module"></script>
 </body>
 </html>

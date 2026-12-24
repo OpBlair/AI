@@ -634,4 +634,4 @@ class ChessEngine:
         return None, None
 
 # TODO
-# piece promotion, piece-square tables, move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
+# piece-square tables, move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
