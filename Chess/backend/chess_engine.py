@@ -567,37 +567,53 @@ class ChessEngine:
 
         return 0.0
 
-    def minimax(self, depth: int, maximizing_player: bool) -> float:
-        current_color = 'b' if maximizing_player else 'w'
+    def minimax(
+            self,
+            depth: int,
+            maximizing_player: bool,
+            alpha: float = float('-inf'),
+            beta: float = float('inf'),
+        ) -> float:
+            current_color = 'b' if maximizing_player else 'w'
 
-        terminal_score = self.evaluate_terminal(current_color, depth)
-        if terminal_score is not None:
-            return terminal_score
+            terminal_score = self.evaluate_terminal(current_color, depth)
+            if terminal_score is not None:
+                return terminal_score
 
-        if depth == 0:
-            return self.evaluate()
+            if depth == 0:
+                return self.evaluate()
 
-        legal_moves = self.get_legal_moves(current_color)
+            legal_moves = self.get_legal_moves(current_color)
 
-        if maximizing_player:
-            max_eval = float('-inf')
-            for from_sq, to_sq in legal_moves:
-                captured_piece = self.make_move(from_sq, to_sq)
-                eval_score = self.minimax(depth - 1, False)
-                self.undo_move(from_sq, to_sq, captured_piece)
-                if eval_score > max_eval:
-                    max_eval = eval_score
-            return max_eval
+            if maximizing_player:
+                max_eval = float('-inf')
+                for from_sq, to_sq in legal_moves:
+                    captured_piece = self.make_move(from_sq, to_sq)
+                    eval_score = self.minimax(depth - 1, False, alpha, beta)
+                    self.undo_move(from_sq, to_sq, captured_piece)
 
-        else:
-            min_eval = float('inf')
-            for from_sq, to_sq in legal_moves:
-                captured_piece = self.make_move(from_sq, to_sq)
-                eval_score = self.minimax(depth - 1, True)
-                self.undo_move(from_sq, to_sq, captured_piece)
-                if eval_score < min_eval:
-                    min_eval = eval_score
-            return min_eval
+                    if eval_score > max_eval:
+                        max_eval = eval_score
+                    if eval_score > alpha:
+                        alpha = eval_score
+                    if beta <= alpha:
+                        break
+                return max_eval
+
+            else:
+                min_eval = float('inf')
+                for from_sq, to_sq in legal_moves:
+                    captured_piece = self.make_move(from_sq, to_sq)
+                    eval_score = self.minimax(depth - 1, True, alpha, beta)
+                    self.undo_move(from_sq, to_sq, captured_piece)
+
+                    if eval_score < min_eval:
+                        min_eval = eval_score
+                    if eval_score < beta:
+                        beta = eval_score
+                    if beta <= alpha:
+                        break
+                return min_eval
 
     def find_best_move(self, ai_color: str) -> tuple[str | None, str | None]:
         maximizing_player = ai_color == 'b'
@@ -605,6 +621,8 @@ class ChessEngine:
 
         best_move: tuple[str, str] | None = None
         best_eval = float('-inf') if maximizing_player else float('inf')
+        alpha = float('-inf')
+        beta = float('inf')
 
         ai_legal_moves = self.get_legal_moves(current_color)
         if not ai_legal_moves:
@@ -614,7 +632,9 @@ class ChessEngine:
             captured_piece = self.make_move(from_sq, to_sq)
             eval_score = self.minimax(
                 search_depth - 1,
-                not maximizing_player
+                not maximizing_player,
+                alpha,
+                beta,
             )
             self.undo_move(from_sq, to_sq, captured_piece)
 
@@ -622,13 +642,17 @@ class ChessEngine:
                 if eval_score > best_eval:
                     best_eval = eval_score
                     best_move = (from_sq, to_sq)
+                if eval_score > alpha:
+                    alpha = eval_score
             else:
                 if eval_score < best_eval:
                     best_eval = eval_score
                     best_move = (from_sq, to_sq)
+                if eval_score < beta:
+                    beta = eval_score
 
         if best_move:
-            print(f"AI Best move found(Minimax): {best_move} with Eval: {best_eval}")
+            print(f"AI Best move found(Alpha-Beta): {best_move} with Eval: {best_eval}")
             return best_move
 
         return None, None
