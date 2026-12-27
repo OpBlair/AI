@@ -10,19 +10,23 @@ const highlightClass = 'ring-2 ring-blue-500 ring-inset';
 // Track current turn ('w' for white, 'b' for black) - synced from backend
 let currentPlayer = 'w';
 let isRequestInFlight = false;
+let isGameOver = false;
 let castlingRights = {
     wK: true,
     wQ: true,
     bK: true,
     bQ: true,
 };
-// Board state synced from backend
-let boardState = {
+let enPassantTarget = null;
+let gameMode = 'ai';
+const INITIAL_BOARD_STATE = {
     'a8': 'br', 'b8': 'bn', 'c8': 'bb', 'd8': 'bq', 'e8': 'bk', 'f8': 'bb', 'g8': 'bn', 'h8': 'br',
     'a7': 'bp', 'b7': 'bp', 'c7': 'bp', 'd7': 'bp', 'e7': 'bp', 'f7': 'bp', 'g7': 'bp', 'h7': 'bp',
     'a2': 'wp', 'b2': 'wp', 'c2': 'wp', 'd2': 'wp', 'e2': 'wp', 'f2': 'wp', 'g2': 'wp', 'h2': 'wp',
     'a1': 'wr', 'b1': 'wn', 'c1': 'wb', 'd1': 'wq', 'e1': 'wk', 'f1': 'wb', 'g1': 'wn', 'h1': 'wr',
 };
+// Board state synced from backend
+let boardState = Object.assign({}, INITIAL_BOARD_STATE);
 // Piece SVG path mapping
 const pieceSVGMap = {
     'br': './assets/rookDark.svg',
@@ -92,13 +96,18 @@ function createBoard() {
         }
     }
 }
-// === Selection & Turn UI ===
+// === Selection, Mode & Turn UI ===
 const getHighlightClasses = () => highlightClass.split(' ');
 function clearSelection() {
     if (selectedSquare) {
         selectedSquare.classList.remove(...getHighlightClasses());
         selectedSquare = null;
     }
+}
+function selectSquare(square) {
+    clearSelection();
+    square.classList.add(...getHighlightClasses());
+    selectedSquare = square;
 }
 function updateTurnIndicator(customText) {
     const indicator = document.getElementById('turn-indicator');
@@ -112,6 +121,58 @@ function updateTurnIndicator(customText) {
         container.classList.add(isWhite ? 'bg-yellow-50' : 'bg-amber-700');
         indicator.textContent = customText !== null && customText !== void 0 ? customText : `${label} to Move`;
     }
+}
+function hideGameOverModal() {
+    var _a;
+    (_a = document.getElementById('game-over-modal')) === null || _a === void 0 ? void 0 : _a.classList.add('hidden');
+}
+function formatOutcome(result) {
+    var _a;
+    const reasonLabel = result.reason === 'checkmate'
+        ? 'by Checkmate'
+        : result.reason === 'stalemate'
+            ? 'by Stalemate'
+            : result.reason
+                ? `(${result.reason.replace(/_/g, ' ')})`
+                : '';
+    if (result.winner === 'w') {
+        return {
+            headline: 'White Wins!',
+            detail: reasonLabel ? `White wins ${reasonLabel}.` : 'White wins the game.',
+        };
+    }
+    if (result.winner === 'b') {
+        return {
+            headline: 'Black Wins!',
+            detail: reasonLabel ? `Black wins ${reasonLabel}.` : 'Black wins the game.',
+        };
+    }
+    if (result.winner === 'draw' || result.status === 'stalemate' || result.status === 'draw') {
+        return {
+            headline: 'Draw',
+            detail: result.status === 'stalemate' || result.reason === 'stalemate'
+                ? 'Game drawn by stalemate — no legal moves available.'
+                : `Game ended in a draw ${reasonLabel}`.trim(),
+        };
+    }
+    return {
+        headline: 'Game Over',
+        detail: (_a = result.message) !== null && _a !== void 0 ? _a : 'The game has ended.',
+    };
+}
+function announceGameOver(result) {
+    isGameOver = true;
+    clearSelection();
+    const { headline, detail } = formatOutcome(result);
+    updateTurnIndicator(headline);
+    const modal = document.getElementById('game-over-modal');
+    const titleEl = document.getElementById('game-over-title');
+    const subtitleEl = document.getElementById('game-over-subtitle');
+    if (titleEl)
+        titleEl.textContent = headline;
+    if (subtitleEl)
+        subtitleEl.textContent = detail;
+    modal === null || modal === void 0 ? void 0 : modal.classList.remove('hidden');
 }
 function updateCheckVisuals(isWhiteInCheck, isBlackInCheck) {
     var _a;
@@ -136,6 +197,45 @@ function updateCheckVisuals(isWhiteInCheck, isBlackInCheck) {
             (_a = document.getElementById(kingEntry[0])) === null || _a === void 0 ? void 0 : _a.classList.add(...checkClasses);
         }
     }
+}
+function resetGameState() {
+    boardState = Object.assign({}, INITIAL_BOARD_STATE);
+    castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
+    enPassantTarget = null;
+    currentPlayer = 'w';
+    isRequestInFlight = false;
+    isGameOver = false;
+    clearSelection();
+    hideGameOverModal();
+    syncBoardDOM();
+    updateTurnIndicator();
+    updateCheckVisuals(false, false);
+}
+function updateModeLabel() {
+    const modeLabel = document.getElementById('active-mode-label');
+    if (modeLabel) {
+        modeLabel.textContent = gameMode === 'pvp' ? 'Mode: Human vs Human' : 'Mode: Human vs AI';
+    }
+}
+function startGame(selectedMode) {
+    gameMode = selectedMode;
+    resetGameState();
+    updateModeLabel();
+    const menu = document.getElementById('start-menu');
+    const gameScreen = document.getElementById('game-screen');
+    menu === null || menu === void 0 ? void 0 : menu.classList.add('hidden');
+    gameScreen === null || gameScreen === void 0 ? void 0 : gameScreen.classList.remove('hidden');
+    gameScreen === null || gameScreen === void 0 ? void 0 : gameScreen.classList.add('flex');
+}
+function showMenu() {
+    isRequestInFlight = false;
+    clearSelection();
+    hideGameOverModal();
+    const menu = document.getElementById('start-menu');
+    const gameScreen = document.getElementById('game-screen');
+    gameScreen === null || gameScreen === void 0 ? void 0 : gameScreen.classList.add('hidden');
+    gameScreen === null || gameScreen === void 0 ? void 0 : gameScreen.classList.remove('flex');
+    menu === null || menu === void 0 ? void 0 : menu.classList.remove('hidden');
 }
 // === Piece Promotion ===
 function isPromotionMove(pieceCode, toId) {
@@ -180,6 +280,9 @@ function promptPromotionPiece(color) {
 // === Backend Communication ===
 function applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion) {
     var _a, _b, _c, _d;
+    const fromCol = fromId.charAt(0);
+    const fromRank = fromId.charAt(1);
+    const toCol = toId.charAt(0);
     boardState[fromId] = null;
     // Standard destination squares: g1/c1 for White, g8/c8 for Black
     if (movingPiece === 'wk' && fromId === 'e1' && toId === 'g1') {
@@ -202,6 +305,13 @@ function applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion) 
         boardState['d8'] = (_d = boardState['a8']) !== null && _d !== void 0 ? _d : null;
         boardState['a8'] = null;
     }
+    else if (movingPiece.charAt(1) === 'p' &&
+        fromCol !== toCol &&
+        !boardState[toId] &&
+        toId === enPassantTarget) {
+        boardState[toId] = movingPiece;
+        boardState[`${toCol}${fromRank}`] = null;
+    }
     else if (promotion && movingPiece.charAt(1) === 'p') {
         boardState[toId] = `${movingColor}${promotion}`;
     }
@@ -210,12 +320,13 @@ function applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion) 
     }
 }
 async function submitMoveToBackend(fromId, toId, promotion) {
-    var _a;
-    if (isRequestInFlight)
+    var _a, _b;
+    if (isGameOver || isRequestInFlight)
         return;
     isRequestInFlight = true;
     const previousBoardState = Object.assign({}, boardState);
     const previousCastlingRights = Object.assign({}, castlingRights);
+    const previousEnPassantTarget = enPassantTarget;
     const previousPlayer = currentPlayer;
     const movingColor = currentPlayer;
     const movingPiece = (_a = boardState[fromId]) !== null && _a !== void 0 ? _a : null;
@@ -223,10 +334,9 @@ async function submitMoveToBackend(fromId, toId, promotion) {
         applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion);
         syncBoardDOM();
     }
-    if (movingColor === 'w') {
-        currentPlayer = 'b';
-        updateTurnIndicator('Black is thinking...');
-    }
+    const nextOptimisticPlayer = movingColor === 'w' ? 'b' : 'w';
+    currentPlayer = nextOptimisticPlayer;
+    updateTurnIndicator(gameMode === 'ai' && nextOptimisticPlayer === 'b' ? 'Black is thinking...' : undefined);
     try {
         const [response] = await Promise.all([
             fetch('http://127.0.0.1:5000/api/move', {
@@ -237,6 +347,8 @@ async function submitMoveToBackend(fromId, toId, promotion) {
                     to: toId,
                     color: movingColor,
                     promotion,
+                    gameMode,
+                    enPassantTarget: previousEnPassantTarget,
                     boardState: previousBoardState,
                     castlingRights: previousCastlingRights,
                 }),
@@ -251,9 +363,13 @@ async function submitMoveToBackend(fromId, toId, promotion) {
             console.log(result.message || `Illegal move: ${fromId} -> ${toId}`);
             boardState = previousBoardState;
             castlingRights = previousCastlingRights;
+            enPassantTarget = previousEnPassantTarget;
             currentPlayer = previousPlayer;
             syncBoardDOM();
             updateTurnIndicator();
+            if (result.gameOver || result.status === 'checkmate' || result.status === 'stalemate') {
+                announceGameOver(result);
+            }
             return;
         }
         if (result.boardState) {
@@ -263,19 +379,29 @@ async function submitMoveToBackend(fromId, toId, promotion) {
         if (result.castlingRights) {
             castlingRights = result.castlingRights;
         }
+        if ('enPassantTarget' in result) {
+            enPassantTarget = (_b = result.enPassantTarget) !== null && _b !== void 0 ? _b : null;
+        }
         if (result.currentPlayer) {
             currentPlayer = result.currentPlayer;
         }
-        updateTurnIndicator();
         updateCheckVisuals(Boolean(result.isWhiteInCheck), Boolean(result.isBlackInCheck));
-        if (result.status) {
-            console.log(`Game status: ${result.status}`);
+        const ended = Boolean(result.gameOver) ||
+            result.status === 'checkmate' ||
+            result.status === 'stalemate' ||
+            result.status === 'draw';
+        if (ended) {
+            announceGameOver(result);
+        }
+        else {
+            updateTurnIndicator();
         }
     }
     catch (error) {
         console.error('Failed to communicate with backend:', error);
         boardState = previousBoardState;
         castlingRights = previousCastlingRights;
+        enPassantTarget = previousEnPassantTarget;
         currentPlayer = previousPlayer;
         syncBoardDOM();
         updateTurnIndicator();
@@ -287,15 +413,21 @@ async function submitMoveToBackend(fromId, toId, promotion) {
 // === Click Handling ===
 async function handleSquareClick(event) {
     var _a;
-    if (isRequestInFlight)
+    if (isGameOver || isRequestInFlight)
         return;
     const clickedElement = event.target;
     const square = clickedElement === null || clickedElement === void 0 ? void 0 : clickedElement.closest('[data-row]');
     if (!square)
         return;
+    const clickedPiece = boardState[square.id];
     if (selectedSquare) {
         if (selectedSquare.id === square.id) {
             clearSelection();
+            return;
+        }
+        // Allow switching selection to another friendly piece without wasting a turn
+        if (clickedPiece && clickedPiece.charAt(0) === currentPlayer) {
+            selectSquare(square);
             return;
         }
         const fromSquareId = selectedSquare.id;
@@ -313,13 +445,12 @@ async function handleSquareClick(event) {
         await submitMoveToBackend(fromSquareId, toSquareId);
         return;
     }
-    const piece = boardState[square.id];
-    if (piece && piece.charAt(0) === currentPlayer) {
-        square.classList.add(...getHighlightClasses());
-        selectedSquare = square;
+    if (clickedPiece && clickedPiece.charAt(0) === currentPlayer) {
+        selectSquare(square);
     }
 }
 document.addEventListener('DOMContentLoaded', () => {
+    var _a, _b, _c, _d, _e;
     createBoard();
     updateTurnIndicator();
     const board = document.getElementById('chess-board');
@@ -328,4 +459,9 @@ document.addEventListener('DOMContentLoaded', () => {
             void handleSquareClick(event);
         });
     }
+    (_a = document.getElementById('btn-mode-ai')) === null || _a === void 0 ? void 0 : _a.addEventListener('click', () => startGame('ai'));
+    (_b = document.getElementById('btn-mode-pvp')) === null || _b === void 0 ? void 0 : _b.addEventListener('click', () => startGame('pvp'));
+    (_c = document.getElementById('btn-back-to-menu')) === null || _c === void 0 ? void 0 : _c.addEventListener('click', () => showMenu());
+    (_d = document.getElementById('btn-play-again')) === null || _d === void 0 ? void 0 : _d.addEventListener('click', () => startGame(gameMode));
+    (_e = document.getElementById('btn-game-over-menu')) === null || _e === void 0 ? void 0 : _e.addEventListener('click', () => showMenu());
 });
