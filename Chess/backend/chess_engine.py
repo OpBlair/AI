@@ -507,6 +507,30 @@ class ChessEngine:
 
     # ==== GAME STATUS ===== #
 
+    def get_outcome(self, color_to_move: str) -> dict:
+        status = self.get_game_status(color_to_move)
+        if status == "checkmate":
+            winner = "b" if color_to_move == "w" else "w"
+            return {
+                "status": status,
+                "game_over": True,
+                "winner": winner,
+                "reason": "checkmate",
+            }
+        if status == "stalemate":
+            return {
+                "status": status,
+                "game_over": True,
+                "winner": "draw",
+                "reason": "stalemate",
+            }
+        return {
+            "status": status,
+            "game_over": False,
+            "winner": None,
+            "reason": None,
+        }
+
     def process_move(
         self,
         from_sq: str,
@@ -514,17 +538,26 @@ class ChessEngine:
         color: str,
         promotion_piece: str = "q",
     ) -> dict:
+        current_outcome = self.get_outcome(color)
+        if current_outcome["game_over"]:
+            return {
+                "success": False,
+                "message": "Game is already over",
+                **current_outcome,
+            }
+
         legal_moves = self.get_legal_moves(color)
 
         if (from_sq, to_sq) in legal_moves:
             captured = self.make_move(from_sq, to_sq, promotion_piece=promotion_piece)
             opponent_color = "b" if color == "w" else "w"
-            status = self.get_game_status(opponent_color)
+            outcome = self.get_outcome(opponent_color)
 
             return {
                 "success": True,
                 "captured": captured,
-                "new_status": status,
+                "new_status": outcome["status"],
+                **outcome,
             }
 
         return {"success": False, "message": "Illegal move for " + color}
@@ -616,6 +649,9 @@ class ChessEngine:
                 return min_eval
 
     def find_best_move(self, ai_color: str) -> tuple[str | None, str | None]:
+        if self.get_outcome(ai_color)["game_over"]:
+            return None, None
+
         maximizing_player = ai_color == 'b'
         current_color = ai_color
 
