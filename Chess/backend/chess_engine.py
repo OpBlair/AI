@@ -201,21 +201,20 @@ class ChessEngine:
                 self.board["d8"] = self.board.get("a8")
                 self.board["a8"] = None
 
-        # Update castling rights when king or rook moves
+        # Update castling rights when a king moves
         if piece_to_move == "wk":
             self.castling_rights["wK"] = False
             self.castling_rights["wQ"] = False
         elif piece_to_move == "bk":
             self.castling_rights["bK"] = False
             self.castling_rights["bQ"] = False
-        elif from_sq == "h1" or to_sq == "h1":
-            self.castling_rights["wK"] = False
-        elif from_sq == "a1" or to_sq == "a1":
-            self.castling_rights["wQ"] = False
-        elif from_sq == "h8" or to_sq == "h8":
-            self.castling_rights["bK"] = False
-        elif from_sq == "a8" or to_sq == "a8":
-            self.castling_rights["bQ"] = False
+
+        # Any move from or to a corner removes that right.
+        # Separate checks, because one move can touch two of these.
+        corners = {"h1": "wK", "a1": "wQ", "h8": "bK", "a8": "bQ"}
+        for square, right in corners.items():
+            if square in (from_sq, to_sq):
+                self.castling_rights[right] = False
 
         return captured_piece
 
@@ -635,6 +634,29 @@ class ChessEngine:
         table_col = col - 1
         return table[table_row][table_col]
 
+    def _order_moves(self, moves: list[tuple[str, str]], color: str) -> list[tuple[str, str]]:
+        def move_priority(move: tuple[str, str]) -> int:
+            from_sq, to_sq = move
+            mover = self.board.get(from_sq)
+            victim = self.board.get(to_sq)
+            score = 0
+
+            if victim:
+                victim_val = piece_values.get(victim[1], 0)
+                mover_val = piece_values.get(mover[1], 0) if mover else 0
+                score += 10000 + (victim_val * 10 - mover_val)
+            elif mover and mover[1] == 'p' and to_sq == self.en_passant_target:
+                score += 10000 + (piece_values['p'] * 9)
+
+            if mover and mover[1] == 'p':
+                to_row, _ = square_to_coords(to_sq)
+                if (color == 'w' and to_row == 8) or (color == 'b' and to_row == 1):
+                    score += 8000
+
+            return score
+
+        return sorted(moves, key=move_priority, reverse=True)
+
     def evaluate(self) -> float:
         score = 0.0
         for sq, piece_code in self.board.items():
@@ -674,7 +696,7 @@ class ChessEngine:
             if depth == 0:
                 return self.evaluate()
 
-            legal_moves = self.get_legal_moves(current_color)
+            legal_moves = self._order_moves(self.get_legal_moves(current_color), current_color)
 
             if maximizing_player:
                 max_eval = float('-inf')
@@ -715,7 +737,7 @@ class ChessEngine:
         alpha = float('-inf')
         beta = float('inf')
 
-        ai_legal_moves = self.get_legal_moves(current_color)
+        ai_legal_moves = self._order_moves(self.get_legal_moves(current_color), current_color)
         if not ai_legal_moves:
             return None, None
 
@@ -749,4 +771,4 @@ class ChessEngine:
         return None, None
 
 # TODO
-# move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
+# tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)

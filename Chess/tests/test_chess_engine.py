@@ -152,3 +152,40 @@ def test_pst_vertical_symmetry_between_white_and_black():
     black_adv["e5"] = "bp"
 
     assert ChessEngine(white_adv).evaluate() == -ChessEngine(black_adv).evaluate()
+
+def test_rook_takes_rook_clears_both_castling_rights():
+    board = empty_board()
+    board["e1"] = "wk"
+    board["h1"] = "wr"
+    board["e8"] = "bk"
+    board["h8"] = "br"
+
+    engine = ChessEngine(board)
+    res = engine.process_move("h1", "h8", "w")
+    assert res["success"] is True
+    assert engine.castling_rights["wK"] is False
+    assert engine.castling_rights["bK"] is False
+
+    engine.undo_move("h1", "h8", res["captured"])
+    assert engine.castling_rights["wK"] is True
+    assert engine.castling_rights["bK"] is True
+
+def test_move_ordering_prioritizes_captures_and_promotions():
+    board = empty_board()
+    board["e1"] = "wk"
+    board["h8"] = "bk"
+    board["a7"] = "wp"  # Promotion move on a8
+    board["d4"] = "wp"  # Capture on e5
+    board["c5"] = "br"  # Rook target
+    board["b2"] = "wn"  # Quiet moves
+
+    engine = ChessEngine(board)
+    legal = engine.get_legal_moves("w")
+    ordered = engine._order_moves(legal, "w")
+
+    assert ("d4", "c5") in ordered
+    assert ("a7", "a8") in ordered
+    assert ("b2", "c4") in ordered
+
+    assert ordered.index(("d4", "c5")) < ordered.index(("b2", "c4"))
+    assert ordered.index(("a7", "a8")) < ordered.index(("b2", "c4"))
