@@ -31,6 +31,7 @@ interface MoveResponse {
 	boardState?: Record<string, string | null>;
 	castlingRights?: CastlingRights;
 	enPassantTarget?: string | null;
+	halfmoveClock?: number;
 	currentPlayer?: 'w' | 'b';
 	isWhiteInCheck?: boolean;
 	isBlackInCheck?: boolean;
@@ -51,6 +52,7 @@ let castlingRights: CastlingRights = {
 };
 
 let enPassantTarget: string | null = null;
+let halfmoveClock = 0;
 let gameMode: GameMode = 'ai';
 
 const INITIAL_BOARD_STATE: Record<string, string | null> = {
@@ -265,6 +267,7 @@ function resetGameState(): void {
 	boardState = { ...INITIAL_BOARD_STATE };
 	castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
 	enPassantTarget = null;
+	halfmoveClock = 0;
 	currentPlayer = 'w';
 	isRequestInFlight = false;
 	isGameOver = false;
@@ -412,6 +415,7 @@ async function submitMoveToBackend(
 	const previousBoardState = { ...boardState };
 	const previousCastlingRights = { ...castlingRights };
 	const previousEnPassantTarget = enPassantTarget;
+	const previousHalfmoveClock = halfmoveClock;
 	const previousPlayer = currentPlayer;
 	const movingColor = currentPlayer;
 	const movingPiece = boardState[fromId] ?? null;
@@ -439,6 +443,7 @@ async function submitMoveToBackend(
 					promotion,
 					gameMode,
 					enPassantTarget: previousEnPassantTarget,
+					halfmoveClock: previousHalfmoveClock,
 					boardState: previousBoardState,
 					castlingRights: previousCastlingRights,
 				}),
@@ -457,10 +462,16 @@ async function submitMoveToBackend(
 			boardState = previousBoardState;
 			castlingRights = previousCastlingRights;
 			enPassantTarget = previousEnPassantTarget;
+			halfmoveClock = previousHalfmoveClock;
 			currentPlayer = previousPlayer;
 			syncBoardDOM();
 			updateTurnIndicator();
-			if (result.gameOver || result.status === 'checkmate' || result.status === 'stalemate') {
+			if (
+				result.gameOver ||
+				result.status === 'checkmate' ||
+				result.status === 'stalemate' ||
+				result.status === 'draw'
+			) {
 				announceGameOver(result);
 			}
 			return;
@@ -477,6 +488,10 @@ async function submitMoveToBackend(
 
 		if ('enPassantTarget' in result) {
 			enPassantTarget = result.enPassantTarget ?? null;
+		}
+
+		if (typeof result.halfmoveClock === 'number') {
+			halfmoveClock = result.halfmoveClock;
 		}
 
 		if (result.currentPlayer) {
@@ -501,6 +516,7 @@ async function submitMoveToBackend(
 		boardState = previousBoardState;
 		castlingRights = previousCastlingRights;
 		enPassantTarget = previousEnPassantTarget;
+		halfmoveClock = previousHalfmoveClock;
 		currentPlayer = previousPlayer;
 		syncBoardDOM();
 		updateTurnIndicator();
