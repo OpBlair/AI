@@ -1,3 +1,5 @@
+import random
+
 # Chess Engine
 # ===== Constants =====#
 piece_values = {
@@ -108,12 +110,14 @@ def coords_to_square(row: int, col: int) -> str | None:
 # Chess Engine class
 class ChessEngine:
     MATE_SCORE = 100000.0
+    FIFTY_MOVE_HALF_MOVES = 100
 
     def __init__(
         self,
         board_state: dict,
         castling_rights: dict[str, bool] | None = None,
         en_passant_target: str | None = None,
+        halfmove_clock: int = 0,
     ):
         self.board = board_state.copy()
         self.castling_rights = (
@@ -122,8 +126,10 @@ class ChessEngine:
             else {"wK": True, "wQ": True, "bK": True, "bQ": True}
         )
         self.en_passant_target = en_passant_target
+        self.halfmove_clock = halfmove_clock
         self._rights_stack: list[dict[str, bool]] = []
         self._ep_stack: list[str | None] = []
+        self._halfmove_stack: list[int] = []
         self._ep_captured_stack: list[tuple[str, str] | None] = []
         self._promotion_stack: list[bool] = []
 
@@ -135,6 +141,7 @@ class ChessEngine:
     ) -> str | None:
         self._rights_stack.append(self.castling_rights.copy())
         self._ep_stack.append(self.en_passant_target)
+        self._halfmove_stack.append(self.halfmove_clock)
 
         captured_piece = self.board.get(to_sq)
         piece_to_move = self.board.get(from_sq)
@@ -143,6 +150,7 @@ class ChessEngine:
             print(f"Warning: Attempted to move piece from empty square: {from_sq}")
             self._rights_stack.pop()
             self._ep_stack.pop()
+            self._halfmove_stack.pop()
             return None
 
         from_row, from_col = square_to_coords(from_sq)
@@ -163,6 +171,12 @@ class ChessEngine:
                     self.board[ep_pawn_sq] = None
 
         self._ep_captured_stack.append(ep_captured)
+
+        # Fifty-move clock resets on pawn moves or captures, otherwise increments
+        if piece_to_move[1] == "p" or captured_piece is not None:
+            self.halfmove_clock = 0
+        else:
+            self.halfmove_clock += 1
 
         # Check if pawn reaches promotion rank (8 for white, 1 for black)
         is_promotion = piece_to_move[1] == "p" and (
@@ -255,6 +269,8 @@ class ChessEngine:
             self.castling_rights = self._rights_stack.pop()
         if self._ep_stack:
             self.en_passant_target = self._ep_stack.pop()
+        if self._halfmove_stack:
+            self.halfmove_clock = self._halfmove_stack.pop()
 
     # ==== MOVE GENERATION ==== #
 
@@ -433,7 +449,6 @@ class ChessEngine:
                     moves.append((from_sq, target_sq))
 
         # Castling moves
-        opponent_color = "w" if color == "b" else "b"
         if not self.is_in_check(color):
             if color == "w" and from_sq == "e1":
                 if (
@@ -582,6 +597,33 @@ class ChessEngine:
 
     # ==== GAME STATUS ===== #
 
+    def is_insufficient_material(self) -> bool:
+        minor_pieces: list[tuple[str, str]] = []
+
+        for sq, piece_code in self.board.items():
+            if not piece_code:
+                continue
+            piece_type = piece_code[1]
+            if piece_type == 'k':
+                continue
+            if piece_type in ('p', 'r', 'q'):
+                return False
+            minor_pieces.append((piece_code, sq))
+
+        if len(minor_pieces) <= 1:
+            return True
+        if len(minor_pieces) == 2:
+            (p1, sq1), (p2, sq2) = minor_pieces
+            if p1[1] == 'b' and p2[1] == 'b':
+                r1, c1 = square_to_coords(sq1)
+                r2, c2 = square_to_coords(sq2)
+                return ((r1 + c1) % 2) == ((r2 + c2) % 2)
+
+        return False
+
+    def is_fifty_move_draw(self) -> bool:
+        return self.halfmove_clock >= self.FIFTY_MOVE_HALF_MOVES
+
     def process_move(
         self,
         from_sq: str,
@@ -600,6 +642,7 @@ class ChessEngine:
                 "success": True,
                 "captured": captured,
                 "new_status": status,
+                "halfmove_clock": self.halfmove_clock,
             }
 
         return {"success": False, "message": "Illegal move for " + color}
@@ -612,6 +655,9 @@ class ChessEngine:
             if in_check:
                 return "checkmate"
             return "stalemate"
+
+        if self.is_fifty_move_draw() or self.is_insufficient_material():
+            return "draw"
 
         if in_check:
             return "check"
@@ -670,69 +716,70 @@ class ChessEngine:
 
     def evaluate_terminal(self, color_to_move: str, depth: int) -> float | None:
         legal_moves = self.get_legal_moves(color_to_move)
-        if legal_moves:
-            return None
+        if not legal_moves:
+            if self.is_in_check(color_to_move):
+                if color_to_move == 'w':
+                    return self.MATE_SCORE + depth
+                return -self.MATE_SCORE - depth
+            return 0.0
 
-        if self.is_in_check(color_to_move):
-            if color_to_move == 'w':
-                return self.MATE_SCORE + depth
-            return -self.MATE_SCORE - depth
+        if self.is_fifty_move_draw() or self.is_insufficient_material():
+            return 0.0
 
-        return 0.0
+        return None
 
     def minimax(
-            self,
-            depth: int,
-            maximizing_player: bool,
-            alpha: float = float('-inf'),
-            beta: float = float('inf'),
-        ) -> float:
-            current_color = 'b' if maximizing_player else 'w'
+        self,
+        depth: int,
+        maximizing_player: bool,
+        alpha: float = float('-inf'),
+        beta: float = float('inf'),
+    ) -> float:
+        current_color = 'b' if maximizing_player else 'w'
 
-            terminal_score = self.evaluate_terminal(current_color, depth)
-            if terminal_score is not None:
-                return terminal_score
+        terminal_score = self.evaluate_terminal(current_color, depth)
+        if terminal_score is not None:
+            return terminal_score
 
-            if depth == 0:
-                return self.evaluate()
+        if depth == 0:
+            return self.evaluate()
 
-            legal_moves = self._order_moves(self.get_legal_moves(current_color), current_color)
+        legal_moves = self._order_moves(self.get_legal_moves(current_color), current_color)
 
-            if maximizing_player:
-                max_eval = float('-inf')
-                for from_sq, to_sq in legal_moves:
-                    captured_piece = self.make_move(from_sq, to_sq)
-                    eval_score = self.minimax(depth - 1, False, alpha, beta)
-                    self.undo_move(from_sq, to_sq, captured_piece)
+        if maximizing_player:
+            max_eval = float('-inf')
+            for from_sq, to_sq in legal_moves:
+                captured_piece = self.make_move(from_sq, to_sq)
+                eval_score = self.minimax(depth - 1, False, alpha, beta)
+                self.undo_move(from_sq, to_sq, captured_piece)
 
-                    if eval_score > max_eval:
-                        max_eval = eval_score
-                    if eval_score > alpha:
-                        alpha = eval_score
-                    if beta <= alpha:
-                        break
-                return max_eval
+                if eval_score > max_eval:
+                    max_eval = eval_score
+                if eval_score > alpha:
+                    alpha = eval_score
+                if beta <= alpha:
+                    break
+            return max_eval
 
-            else:
-                min_eval = float('inf')
-                for from_sq, to_sq in legal_moves:
-                    captured_piece = self.make_move(from_sq, to_sq)
-                    eval_score = self.minimax(depth - 1, True, alpha, beta)
-                    self.undo_move(from_sq, to_sq, captured_piece)
+        min_eval = float('inf')
+        for from_sq, to_sq in legal_moves:
+            captured_piece = self.make_move(from_sq, to_sq)
+            eval_score = self.minimax(depth - 1, True, alpha, beta)
+            self.undo_move(from_sq, to_sq, captured_piece)
 
-                    if eval_score < min_eval:
-                        min_eval = eval_score
-                    if eval_score < beta:
-                        beta = eval_score
-                    if beta <= alpha:
-                        break
-                return min_eval
+            if eval_score < min_eval:
+                min_eval = eval_score
+            if eval_score < beta:
+                beta = eval_score
+            if beta <= alpha:
+                break
+        return min_eval
 
     def find_best_move(self, ai_color: str) -> tuple[str | None, str | None]:
         maximizing_player = ai_color == 'b'
         current_color = ai_color
 
-        best_move: tuple[str, str] | None = None
+        best_moves: list[tuple[str, str]] = []
         best_eval = float('-inf') if maximizing_player else float('inf')
         alpha = float('-inf')
         beta = float('inf')
@@ -743,32 +790,35 @@ class ChessEngine:
 
         for from_sq, to_sq in ai_legal_moves:
             captured_piece = self.make_move(from_sq, to_sq)
+            # Window widened by 1 so equal moves get exact scores, not pruned bounds
             eval_score = self.minimax(
                 search_depth - 1,
                 not maximizing_player,
-                alpha,
-                beta,
+                alpha - 1,
+                beta + 1,
             )
             self.undo_move(from_sq, to_sq, captured_piece)
 
             if maximizing_player:
                 if eval_score > best_eval:
                     best_eval = eval_score
-                    best_move = (from_sq, to_sq)
+                    best_moves = [(from_sq, to_sq)]
+                elif eval_score == best_eval:
+                    best_moves.append((from_sq, to_sq))
                 if eval_score > alpha:
                     alpha = eval_score
             else:
                 if eval_score < best_eval:
                     best_eval = eval_score
-                    best_move = (from_sq, to_sq)
+                    best_moves = [(from_sq, to_sq)]
+                elif eval_score == best_eval:
+                    best_moves.append((from_sq, to_sq))
                 if eval_score < beta:
                     beta = eval_score
 
-        if best_move:
-            print(f"AI Best move found(Alpha-Beta): {best_move} with Eval: {best_eval}")
-            return best_move
+        if best_moves:
+            chosen_move = random.choice(best_moves)
+            print(f"AI Best move found(Alpha-Beta): {chosen_move} with Eval: {best_eval}")
+            return chosen_move
 
         return None, None
-
-# TODO
-# tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)

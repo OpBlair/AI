@@ -1,4 +1,5 @@
 import pytest
+import random
 from backend.chess_engine import ChessEngine
 
 
@@ -189,3 +190,68 @@ def test_move_ordering_prioritizes_captures_and_promotions():
 
     assert ordered.index(("d4", "c5")) < ordered.index(("b2", "c4"))
     assert ordered.index(("a7", "a8")) < ordered.index(("b2", "c4"))
+
+def test_find_best_move_picks_randomly_among_ties(monkeypatch):
+    board = empty_board()
+    board["e1"] = "wk"
+    board["e8"] = "bk"
+    board["b1"] = "wn"
+    board["g8"] = "bn"
+
+    engine = ChessEngine(board)
+    monkeypatch.setattr(engine, "evaluate", lambda: 0.0)  # every move ties
+
+    results = set()
+    for seed in range(25):
+        random.seed(seed)
+        results.add(engine.find_best_move("w"))
+
+    assert len(results) > 1
+
+
+def test_pruned_moves_are_not_counted_as_ties(monkeypatch):
+    board = empty_board()
+    board["e1"] = "wk"
+    board["e8"] = "bk"
+    board["a2"] = "wp"
+    board["h2"] = "wp"
+    board["a7"] = "bp"
+    board["h7"] = "bp"
+
+    seen = []
+
+    def fake_choice(candidates):
+        seen.extend(candidates)
+        return candidates[0]
+
+    monkeypatch.setattr(random, "choice", fake_choice)
+    ChessEngine(board).find_best_move("w")
+
+    # Both king moves can reach g1 on White's next turn
+    assert set(seen) == {("e1", "f1"), ("e1", "f2")}
+
+def test_fifty_move_rule_and_undo():
+    board = empty_board()
+    board["e1"] = "wk"
+    board["e8"] = "bk"
+    board["g1"] = "wn"
+
+    engine = ChessEngine(board, halfmove_clock=99)
+    res = engine.process_move("g1", "f3", "w")
+    assert res["success"] is True
+    assert res["new_status"] == "draw"
+    assert engine.halfmove_clock == 100
+
+    engine.undo_move("g1", "f3", res["captured"])
+    assert engine.halfmove_clock == 99
+
+
+def test_insufficient_material_draw():
+    board = empty_board()
+    board["e1"] = "wk"
+    board["e8"] = "bk"
+    board["c1"] = "wb"
+    board["f8"] = "bb"  # Same square color as c1 (c1: 1+3=4 even, f8: 8+6=14 even)
+
+    engine = ChessEngine(board)
+    assert engine.get_game_status("w") == "draw"
