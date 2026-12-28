@@ -9,6 +9,82 @@ piece_values = {
     'k': 20000
 }
 
+# Piece-square tables from White's perspective (rank 8 at top, rank 1 at bottom)
+PAWN_PST = [
+    [0,  0,  0,  0,  0,  0,  0,  0],
+    [50, 50, 50, 50, 50, 50, 50, 50],
+    [10, 10, 20, 30, 30, 20, 10, 10],
+    [5,  5, 10, 25, 25, 10,  5,  5],
+    [0,  0,  0, 20, 20,  0,  0,  0],
+    [5, -5,-10,  0,  0,-10, -5,  5],
+    [5, 10, 10,-20,-20, 10, 10,  5],
+    [0,  0,  0,  0,  0,  0,  0,  0],
+]
+
+KNIGHT_PST = [
+    [-50,-40,-30,-30,-30,-30,-40,-50],
+    [-40,-20,  0,  0,  0,  0,-20,-40],
+    [-30,  0, 10, 15, 15, 10,  0,-30],
+    [-30,  5, 15, 20, 20, 15,  5,-30],
+    [-30,  0, 15, 20, 20, 15,  0,-30],
+    [-30,  5, 10, 15, 15, 10,  5,-30],
+    [-40,-20,  0,  5,  5,  0,-20,-40],
+    [-50,-40,-30,-30,-30,-30,-40,-50],
+]
+
+BISHOP_PST = [
+    [-20,-10,-10,-10,-10,-10,-10,-20],
+    [-10,  0,  0,  0,  0,  0,  0,-10],
+    [-10,  0,  5, 10, 10,  5,  0,-10],
+    [-10,  5,  5, 10, 10,  5,  5,-10],
+    [-10,  0, 10, 10, 10, 10,  0,-10],
+    [-10, 10, 10, 10, 10, 10, 10,-10],
+    [-10,  5,  0,  0,  0,  0,  5,-10],
+    [-20,-10,-10,-10,-10,-10,-10,-20],
+]
+
+ROOK_PST = [
+    [0,  0,  0,  0,  0,  0,  0,  0],
+    [5, 10, 10, 10, 10, 10, 10,  5],
+    [-5,  0,  0,  0,  0,  0,  0, -5],
+    [-5,  0,  0,  0,  0,  0,  0, -5],
+    [-5,  0,  0,  0,  0,  0,  0, -5],
+    [-5,  0,  0,  0,  0,  0,  0, -5],
+    [-5,  0,  0,  0,  0,  0,  0, -5],
+    [0,  0,  0,  5,  5,  0,  0,  0],
+]
+
+QUEEN_PST = [
+    [-20,-10,-10, -5, -5,-10,-10,-20],
+    [-10,  0,  0,  0,  0,  0,  0,-10],
+    [-10,  0,  5,  5,  5,  5,  0,-10],
+    [-5,   0,  5,  5,  5,  5,  0, -5],
+    [0,    0,  5,  5,  5,  5,  0, -5],
+    [-10,  5,  5,  5,  5,  5,  0,-10],
+    [-10,  0,  5,  0,  0,  0,  0,-10],
+    [-20,-10,-10, -5, -5,-10,-10,-20],
+]
+
+KING_PST = [
+    [-30,-40,-40,-50,-50,-40,-40,-30],
+    [-30,-40,-40,-50,-50,-40,-40,-30],
+    [-30,-40,-40,-50,-50,-40,-40,-30],
+    [-30,-40,-40,-50,-50,-40,-40,-30],
+    [-20,-30,-30,-40,-40,-30,-30,-20],
+    [-10,-20,-20,-20,-20,-20,-20,-10],
+    [20,  20,  0,  0,  0,  0, 20, 20],
+    [20,  30, 10,  0,  0, 10, 30, 20],
+]
+
+PST_BY_PIECE = {
+    'p': PAWN_PST,
+    'n': KNIGHT_PST,
+    'b': BISHOP_PST,
+    'r': ROOK_PST,
+    'q': QUEEN_PST,
+    'k': KING_PST,
+}
+
 columns = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 
 search_depth = 3
@@ -507,30 +583,6 @@ class ChessEngine:
 
     # ==== GAME STATUS ===== #
 
-    def get_outcome(self, color_to_move: str) -> dict:
-        status = self.get_game_status(color_to_move)
-        if status == "checkmate":
-            winner = "b" if color_to_move == "w" else "w"
-            return {
-                "status": status,
-                "game_over": True,
-                "winner": winner,
-                "reason": "checkmate",
-            }
-        if status == "stalemate":
-            return {
-                "status": status,
-                "game_over": True,
-                "winner": "draw",
-                "reason": "stalemate",
-            }
-        return {
-            "status": status,
-            "game_over": False,
-            "winner": None,
-            "reason": None,
-        }
-
     def process_move(
         self,
         from_sq: str,
@@ -538,26 +590,17 @@ class ChessEngine:
         color: str,
         promotion_piece: str = "q",
     ) -> dict:
-        current_outcome = self.get_outcome(color)
-        if current_outcome["game_over"]:
-            return {
-                "success": False,
-                "message": "Game is already over",
-                **current_outcome,
-            }
-
         legal_moves = self.get_legal_moves(color)
 
         if (from_sq, to_sq) in legal_moves:
             captured = self.make_move(from_sq, to_sq, promotion_piece=promotion_piece)
             opponent_color = "b" if color == "w" else "w"
-            outcome = self.get_outcome(opponent_color)
+            status = self.get_game_status(opponent_color)
 
             return {
                 "success": True,
                 "captured": captured,
-                "new_status": outcome["status"],
-                **outcome,
+                "new_status": status,
             }
 
         return {"success": False, "message": "Illegal move for " + color}
@@ -578,13 +621,28 @@ class ChessEngine:
 
     # ===== AI ===== #
 
+    def _pst_bonus(self, piece_code: str, square_id: str) -> int:
+        color = piece_code[0]
+        piece_type = piece_code[1]
+        table = PST_BY_PIECE.get(piece_type)
+        if not table:
+            return 0
+        row, col = square_to_coords(square_id)
+        if row < 1 or col < 1:
+            return 0
+        # White rank 8 is row 8 -> table index 0; Black flips vertically
+        table_row = (8 - row) if color == 'w' else (row - 1)
+        table_col = col - 1
+        return table[table_row][table_col]
+
     def evaluate(self) -> float:
-        score = 0
-        for piece_code in self.board.values():
+        score = 0.0
+        for sq, piece_code in self.board.items():
             if piece_code:
-                color = 1 if piece_code[0] == 'b' else -1
+                color = 1.0 if piece_code[0] == 'b' else -1.0
                 piece_type = piece_code[1]
-                score += color * piece_values.get(piece_type, 0)
+                value = piece_values.get(piece_type, 0) + self._pst_bonus(piece_code, sq)
+                score += color * value
 
         return score
 
@@ -649,9 +707,6 @@ class ChessEngine:
                 return min_eval
 
     def find_best_move(self, ai_color: str) -> tuple[str | None, str | None]:
-        if self.get_outcome(ai_color)["game_over"]:
-            return None, None
-
         maximizing_player = ai_color == 'b'
         current_color = ai_color
 
@@ -694,4 +749,4 @@ class ChessEngine:
         return None, None
 
 # TODO
-# piece-square tables, move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)
+# move ordering, tie-braking, draw/game-end edge cases(fifty-move rule or threefold repetition)

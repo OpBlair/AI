@@ -116,3 +116,39 @@ def test_minimax_finds_mate_in_one():
     # White is minimizing in your minimax() (maximizing_player = color == 'b')
     move = engine.find_best_move("w")
     assert move == ("g6", "g7")
+
+
+def test_pst_central_knight_beats_corner_knight():
+    # Compare equal material (kings + one knight each):
+    # White knight on e4 (center) vs White knight on a1 (rim) with Black knight on h8
+    center_board = empty_board()
+    center_board["e1"] = "wk"
+    center_board["e8"] = "bk"
+    center_board["e4"] = "wn"
+    center_board["h8"] = "bn"
+
+    rim_board = empty_board()
+    rim_board["e1"] = "wk"
+    rim_board["e8"] = "bk"
+    rim_board["a1"] = "wn"
+    rim_board["h8"] = "bn"
+
+    center_eval = ChessEngine(center_board).evaluate()
+    rim_eval = ChessEngine(rim_board).evaluate()
+
+    # White is negative in evaluate(), so a better White square gives a lower (more negative) score
+    assert center_eval < rim_eval
+
+
+def test_pst_vertical_symmetry_between_white_and_black():
+    white_adv = empty_board()
+    white_adv["e1"] = "wk"
+    white_adv["e8"] = "bk"
+    white_adv["e4"] = "wp"
+
+    black_adv = empty_board()
+    black_adv["e1"] = "wk"
+    black_adv["e8"] = "bk"
+    black_adv["e5"] = "bp"
+
+    assert ChessEngine(white_adv).evaluate() == -ChessEngine(black_adv).evaluate()
