@@ -42,7 +42,7 @@
     <main id="game-screen" class="hidden flex-col items-center gap-3 w-full max-w-sm md:max-w-xl lg:max-w-2xl">
 
         <!-- Top Bar: Active Mode + Change Mode -->
-        <div class="w-full max-w-lg mx-auto pl-6 sm:pl-7 flex items-center justify-between gap-2 text-sm">
+        <div class="w-full max-w-lg mx-auto flex items-center justify-between gap-2 text-sm">
             <span id="active-mode-label" class="font-semibold text-gray-700">Mode: Human vs AI</span>
             <button
                 id="btn-back-to-menu"
@@ -54,7 +54,7 @@
         </div>
 
         <!-- Turn Indicator -->
-        <div class="w-full max-w-lg mx-auto pl-6 sm:pl-7">
+        <div class="w-full max-w-lg mx-auto">
             <div id="turn-indicator-container" class="w-full px-4 py-2 flex justify-center items-center rounded-lg shadow-md transition-colors duration-500">
                 <h2 id="turn-indicator" class="text-xl sm:text-2xl font-bold text-center"></h2>
             </div>
@@ -105,35 +105,12 @@
         </div>
 
         <!-- Board + Rank/File Labels -->
-        <div id="board-wrapper" class="w-full max-w-lg mx-auto pl-6 sm:pl-7 pb-6">
+        <div id="board-wrapper" class="w-full max-w-lg mx-auto">
             <div class="relative">
-
-                <!-- Rank labels: hang outside the left edge -->
-                <div id="rank-labels" class="absolute right-full top-0 h-full w-6 sm:w-7 flex flex-col py-0.5 text-xs sm:text-sm font-semibold text-gray-600 select-none">
-                    <span class="flex-1 flex items-center justify-center">8</span>
-                    <span class="flex-1 flex items-center justify-center">7</span>
-                    <span class="flex-1 flex items-center justify-center">6</span>
-                    <span class="flex-1 flex items-center justify-center">5</span>
-                    <span class="flex-1 flex items-center justify-center">4</span>
-                    <span class="flex-1 flex items-center justify-center">3</span>
-                    <span class="flex-1 flex items-center justify-center">2</span>
-                    <span class="flex-1 flex items-center justify-center">1</span>
-                </div>
 
                 <!-- Board -->
                 <div id="chess-board" class="grid grid-cols-8 shadow-2xl border-2 border-gray-800 w-full aspect-square"></div>
 
-                <!-- File labels: hang outside the bottom edge -->
-                <div id="file-labels" class="absolute top-full left-0 w-full flex px-0.5 pt-1 text-xs sm:text-sm font-semibold text-gray-600 select-none">
-                    <span class="flex-1 text-center">a</span>
-                    <span class="flex-1 text-center">b</span>
-                    <span class="flex-1 text-center">c</span>
-                    <span class="flex-1 text-center">d</span>
-                    <span class="flex-1 text-center">e</span>
-                    <span class="flex-1 text-center">f</span>
-                    <span class="flex-1 text-center">g</span>
-                    <span class="flex-1 text-center">h</span>
-                </div>
             </div>
         </div>
     </main>

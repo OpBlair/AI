@@ -18,7 +18,9 @@ let castlingRights = {
     bQ: true,
 };
 let enPassantTarget = null;
+let halfmoveClock = 0;
 let gameMode = 'ai';
+let gameId = 0; // changes on new game or menu exit, so late replies are ignored
 const INITIAL_BOARD_STATE = {
     'a8': 'br', 'b8': 'bn', 'c8': 'bb', 'd8': 'bq', 'e8': 'bk', 'f8': 'bb', 'g8': 'bn', 'h8': 'br',
     'a7': 'bp', 'b7': 'bp', 'c7': 'bp', 'd7': 'bp', 'e7': 'bp', 'f7': 'bp', 'g7': 'bp', 'h7': 'bp',
@@ -48,7 +50,9 @@ function sleep(ms) {
 }
 // === Rendering ===
 function renderPiece(square, pieceCode) {
-    square.innerHTML = '';
+    var _a;
+    // Remove only the piece, so the square labels survive
+    (_a = square.querySelector('img')) === null || _a === void 0 ? void 0 : _a.remove();
     if (pieceCode && pieceSVGMap[pieceCode]) {
         const img = document.createElement('img');
         img.src = pieceSVGMap[pieceCode];
@@ -86,11 +90,22 @@ function createBoard() {
             square.dataset.row = row.toString();
             square.dataset.col = col;
             square.className = `
-				w-full aspect-square flex items-center justify-center
+				relative w-full aspect-square flex items-center justify-center
 				${bgColor} rounded-sm shadow-inner
 				transition duration-200 ease-in-out
 				hover:ring-2 hover:ring-blue-400 cursor-pointer hover:ring-inset
 			`;
+            // Rank numbers on the left column, file letters on the bottom row
+            const addLabel = (text, position) => {
+                const label = document.createElement('span');
+                label.textContent = text;
+                label.className = `absolute ${position} text-[10px] sm:text-xs font-semibold leading-none select-none pointer-events-none ${isDarkSquare ? 'text-yellow-50' : 'text-amber-800'}`;
+                square.appendChild(label);
+            };
+            if (colIndex === 0)
+                addLabel(String(row), 'top-0.5 left-0.5');
+            if (row === 1)
+                addLabel(col, 'bottom-0.5 right-0.5');
             renderPiece(square, (_a = boardState[squareId]) !== null && _a !== void 0 ? _a : null);
             board.appendChild(square);
         }
@@ -199,9 +214,11 @@ function updateCheckVisuals(isWhiteInCheck, isBlackInCheck) {
     }
 }
 function resetGameState() {
+    gameId++;
     boardState = Object.assign({}, INITIAL_BOARD_STATE);
     castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
     enPassantTarget = null;
+    halfmoveClock = 0;
     currentPlayer = 'w';
     isRequestInFlight = false;
     isGameOver = false;
@@ -228,6 +245,7 @@ function startGame(selectedMode) {
     gameScreen === null || gameScreen === void 0 ? void 0 : gameScreen.classList.add('flex');
 }
 function showMenu() {
+    gameId++;
     isRequestInFlight = false;
     clearSelection();
     hideGameOverModal();
@@ -319,14 +337,80 @@ function applyOptimisticMove(fromId, toId, movingPiece, movingColor, promotion) 
         boardState[toId] = movingPiece;
     }
 }
-async function submitMoveToBackend(fromId, toId, promotion) {
+// Apply a successful reply from either endpoint
+function applyServerResult(result) {
     var _a, _b;
+    if (result.boardState) {
+        boardState = result.boardState;
+        syncBoardDOM();
+    }
+    if (result.castlingRights)
+        castlingRights = result.castlingRights;
+    if ('enPassantTarget' in result)
+        enPassantTarget = (_a = result.enPassantTarget) !== null && _a !== void 0 ? _a : null;
+    halfmoveClock = (_b = result.halfmoveClock) !== null && _b !== void 0 ? _b : halfmoveClock;
+    if (result.currentPlayer)
+        currentPlayer = result.currentPlayer;
+    updateCheckVisuals(Boolean(result.isWhiteInCheck), Boolean(result.isBlackInCheck));
+    if (result.gameOver) {
+        announceGameOver(result);
+    }
+    else {
+        updateTurnIndicator();
+    }
+}
+async function requestAiMove() {
     if (isGameOver || isRequestInFlight)
         return;
+    const requestGame = gameId;
+    isRequestInFlight = true;
+    updateTurnIndicator('Black is thinking...');
+    try {
+        const [response] = await Promise.all([
+            fetch('http://127.0.0.1:5000/api/ai-move', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    aiColor: 'b',
+                    boardState,
+                    castlingRights,
+                    enPassantTarget,
+                    halfmoveClock,
+                }),
+            }),
+            sleep(500),
+        ]);
+        if (!response.ok) {
+            throw new Error(`HTTP error! Status: ${response.status}`);
+        }
+        const result = await response.json();
+        if (requestGame !== gameId)
+            return;
+        if (result.valid === false) {
+            throw new Error(result.message || 'AI move rejected');
+        }
+        applyServerResult(result);
+    }
+    catch (error) {
+        console.error('AI move failed:', error);
+        if (requestGame === gameId)
+            updateTurnIndicator('AI failed. Click board to retry');
+    }
+    finally {
+        if (requestGame === gameId)
+            isRequestInFlight = false;
+    }
+}
+async function submitMoveToBackend(fromId, toId, promotion) {
+    var _a;
+    if (isGameOver || isRequestInFlight)
+        return;
+    const requestGame = gameId;
     isRequestInFlight = true;
     const previousBoardState = Object.assign({}, boardState);
     const previousCastlingRights = Object.assign({}, castlingRights);
     const previousEnPassantTarget = enPassantTarget;
+    const previousHalfmoveClock = halfmoveClock;
     const previousPlayer = currentPlayer;
     const movingColor = currentPlayer;
     const movingPiece = (_a = boardState[fromId]) !== null && _a !== void 0 ? _a : null;
@@ -349,6 +433,7 @@ async function submitMoveToBackend(fromId, toId, promotion) {
                     promotion,
                     gameMode,
                     enPassantTarget: previousEnPassantTarget,
+                    halfmoveClock: previousHalfmoveClock,
                     boardState: previousBoardState,
                     castlingRights: previousCastlingRights,
                 }),
@@ -359,55 +444,41 @@ async function submitMoveToBackend(fromId, toId, promotion) {
             throw new Error(`HTTP error! Status: ${response.status}`);
         }
         const result = await response.json();
+        if (requestGame !== gameId)
+            return;
         if (result.valid === false) {
             console.log(result.message || `Illegal move: ${fromId} -> ${toId}`);
             boardState = previousBoardState;
             castlingRights = previousCastlingRights;
             enPassantTarget = previousEnPassantTarget;
+            halfmoveClock = previousHalfmoveClock;
             currentPlayer = previousPlayer;
             syncBoardDOM();
             updateTurnIndicator();
-            if (result.gameOver || result.status === 'checkmate' || result.status === 'stalemate') {
+            if (result.gameOver)
                 announceGameOver(result);
-            }
             return;
         }
-        if (result.boardState) {
-            boardState = result.boardState;
-            syncBoardDOM();
-        }
-        if (result.castlingRights) {
-            castlingRights = result.castlingRights;
-        }
-        if ('enPassantTarget' in result) {
-            enPassantTarget = (_b = result.enPassantTarget) !== null && _b !== void 0 ? _b : null;
-        }
-        if (result.currentPlayer) {
-            currentPlayer = result.currentPlayer;
-        }
-        updateCheckVisuals(Boolean(result.isWhiteInCheck), Boolean(result.isBlackInCheck));
-        const ended = Boolean(result.gameOver) ||
-            result.status === 'checkmate' ||
-            result.status === 'stalemate' ||
-            result.status === 'draw';
-        if (ended) {
-            announceGameOver(result);
-        }
-        else {
-            updateTurnIndicator();
-        }
+        applyServerResult(result);
     }
     catch (error) {
         console.error('Failed to communicate with backend:', error);
+        if (requestGame !== gameId)
+            return;
         boardState = previousBoardState;
         castlingRights = previousCastlingRights;
         enPassantTarget = previousEnPassantTarget;
+        halfmoveClock = previousHalfmoveClock;
         currentPlayer = previousPlayer;
         syncBoardDOM();
         updateTurnIndicator();
     }
     finally {
-        isRequestInFlight = false;
+        if (requestGame === gameId)
+            isRequestInFlight = false;
+    }
+    if (requestGame === gameId && gameMode === 'ai' && currentPlayer === 'b') {
+        await requestAiMove();
     }
 }
 // === Click Handling ===
@@ -415,6 +486,11 @@ async function handleSquareClick(event) {
     var _a;
     if (isGameOver || isRequestInFlight)
         return;
+    // In AI mode Black belongs to the computer; a click retries a failed AI turn
+    if (gameMode === 'ai' && currentPlayer === 'b') {
+        await requestAiMove();
+        return;
+    }
     const clickedElement = event.target;
     const square = clickedElement === null || clickedElement === void 0 ? void 0 : clickedElement.closest('[data-row]');
     if (!square)
